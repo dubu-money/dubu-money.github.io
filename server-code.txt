@@ -1,0 +1,940 @@
+/**
+ * 두부 서버 (Google Apps Script)
+ * 구글 시트에 붙여 쓰는 스크립트. 데이터는 이 시트에만 저장된다.
+ *
+ * _data 탭(숨김)이 원본이고, 나머지 탭은 원본에서 자동으로 다시 만들어진다.
+ */
+const VERSION = 9;
+const TABS = ['요약', '전체 내역', '월별', '쓴 돈 카테고리', '번 돈 카테고리'], PHONES = '폰 연결', INVITE_MS = 15 * 60000; // app.js의 SERVER와 맞춘다
+const TZ = PropertiesService.getScriptProperties().getProperty('TZ') || 'America/Vancouver'; // 처음 연결한 폰의 시간대
+const APP = 'https://dubu-money.github.io/'; // 앱을 올린 주소. 처음 설정을 마치면 여기로 보낸다
+const DATA = '_data';
+const USER = { a: 'User 1', b: 'User 2' }; // 이름을 적기 전에 쓰는 이름
+const LOG = '알림 기록';
+const HEAD = ['id', 'rev', 'updated', 'json'];
+const DEFAULT_CATS = [
+  ['food', '장보기'], ['out', '외식'], ['shop', '쇼핑'], ['car', '교통'], ['home', '집'], ['life', '생활'],
+  ['inpay', '월급', 'in'], ['inside', '부수입', 'in'], ['ingift', '용돈', 'in'], ['inback', '환급', 'in'],
+];
+const CODES = 'CAD|KRW|USD|EUR|JPY|GBP|AUD|NZD|CNY|HKD|TWD|SGD|THB|VND|PHP|IDR|MYR|INR|MXN|BRL|CHF|SEK|NOK|DKK|PLN|CZK|HUF|TRY|ILS|AED|ZAR';
+const SIGNS = { '₩': 'KRW', '￦': 'KRW', '원': 'KRW', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '엔': 'JPY', '円': 'JPY', '₫': 'VND', '฿': 'THB', '₱': 'PHP', '₹': 'INR', US: 'USD', CA: 'CAD', C: 'CAD', AU: 'AUD', A: 'AUD', NZ: 'NZD', HK: 'HKD', NT: 'TWD', S: 'SGD' };
+// 처음 보는 가게의 카테고리를 짐작할 때 쓰는 낱말. 한 번 고치면 그 가게는 고친 대로 기억한다.
+const HINTS = {
+  food: /h-?mart|hannam|한남|save.?on|safeway|superstore|costco|walmart|t&t|no frills|whole foods|market|grocer|마트/i,
+  out: /restaurant|cafe|coffee|starbucks|tim hortons|mcdonald|a&w|sushi|pizza|bbq|kitchen|doordash|uber ?eats|skip/i,
+  car: /esso|shell|petro|chevron|parking|impark|compass|translink|uber|lyft|evo/i,
+  shop: /amazon|ikea|winners|uniqlo|best buy|canadian tire|dollarama|mec\b/i,
+  home: /hydro|fortis|telus|rogers|shaw|fido|koodo|rent|insurance/i,
+  life: /shoppers|샤퍼스|london drugs|pharmacy|rexall|dental|clinic/i,
+  inpay: /payroll|salary|급여|월급/i,
+  inback: /refund|환불|환급|cash ?back|tax/i,
+};
+
+// 초대에 쓰는 낱말. 말마다 128개라서 네 개를 뽑으면 2억 6천만 가지가 넘는다.
+const WORDS = {
+  ko: '사과 포도 딸기 수박 참외 자두 살구 앵두 감자 당근 양파 마늘 호박 오이 가지 버섯 시금치 고구마 옥수수 땅콩 호두 대추 김밥 만두 국수 라면 떡볶이 식혜 수정과 우유 치즈 버터 구름 바람 햇살 노을 무지개 소나기 안개 이슬 눈꽃 번개 파도 바다 호수 계곡 언덕 들판 사막 동굴 폭포 모래 자갈 바위 나무 단풍 장미 백합 튤립 민들레 해바라기 선인장 대나무 소나무 고양이 강아지 토끼 거북이 다람쥐 고래 상어 문어 오징어 펭귄 부엉이 참새 제비 두루미 나비 잠자리 꿀벌 개구리 사슴 여우 늑대 호랑이 코끼리 기린 낙타 우산 장갑 모자 양말 가방 안경 시계 거울 연필 지우개 공책 가위 풍선 연날리기 그네 시소 기차 자전거 비행기 돛단배 로켓 피아노 기타 북소리 하모니카 등대 다리 창문 대문 지붕 계단 베개 이불 촛불 주전자 접시 숟가락 냄비 주전부리'.split(' '),
+  en: 'apple grape lemon mango peach plum cherry melon carrot onion garlic pumpkin potato tomato mushroom corn peanut walnut honey butter cheese waffle noodle pretzel cookie muffin pancake cocoa cloud breeze sunset rainbow thunder snowflake river ocean lake valley meadow desert island canyon waterfall pebble mountain forest maple willow cactus tulip daisy sunflower clover bamboo kitten puppy rabbit turtle squirrel dolphin whale octopus penguin owl sparrow falcon butterfly dragonfly beetle frog deer fox tiger elephant giraffe camel koala panda otter hedgehog umbrella mitten sweater pocket button mirror pencil crayon notebook scissors balloon kite swing puzzle marble train bicycle airplane sailboat rocket piano guitar trumpet violin drum lantern lighthouse bridge window ladder garden chimney pillow blanket candle teapot saucer spoon basket hammer compass anchor magnet telescope bakery pepper ribbon candy'.split(' '),
+};
+
+/* ---------- 처음 설정 ---------- */
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('두부')
+    .addItem('시작하기, 내 폰 연결', 'start')
+    .addItem('잃어버린 폰 끊기', 'cutPhones')
+    .addItem('시트 지금 새로고침', 'refresh')
+    .addItem('백업에서 되살리기', 'restore')
+    .addToUi();
+}
+
+/** 시트를 준비하고 이 시트 주인의 폰에 넣을 초대를 보여 준다. 몇 번을 눌러도 괜찮다. */
+function start() {
+  const ui = SpreadsheetApp.getUi(), props = PropertiesService.getScriptProperties();
+  setup();
+  if (!props.getProperty('URL')) {
+    const url = ui.prompt('웹 앱 URL', '확장 프로그램 > Apps Script > 배포 > 새 배포 > 웹 앱, 액세스: 모든 사용자\n배포하고 나온 주소를 붙여 넣으세요 (/exec로 끝남)', ui.ButtonSet.OK_CANCEL).getResponseText().trim();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) return ui.alert('/exec로 끝나는 주소가 아니에요. 배포 > 배포 관리에서 복사해 주세요.');
+    props.setProperty('URL', url);
+  }
+  showInvites_(['a']);
+}
+
+function setup() {
+  const props = PropertiesService.getScriptProperties();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  props.setProperty('SHEET_ID', ss.getId());
+  ss.setSpreadsheetTimeZone(TZ);
+  ['KEY_a', 'KEY_b'].forEach((k) => {
+    if (!props.getProperty(k)) props.setProperty(k, newKey_());
+  });
+  dataSheet_(ss);
+  const on = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
+  if (!on.includes('renderIfChanged')) ScriptApp.newTrigger('renderIfChanged').timeBased().everyMinutes(5).create();
+  if (!on.includes('edited')) ScriptApp.newTrigger('edited').forSpreadsheet(ss).onEdit().create();
+  renderNow();
+  // 새 시트에 딸려 온 빈 탭은 지운다.
+  ss.getSheets().filter((s) => /^(시트|Sheet)\s?1$/.test(s.getName()) && !s.getLastRow()).forEach((s) => ss.deleteSheet(s));
+}
+
+/** 폰을 잃어버렸을 때: 두 폰의 연결을 모두 끊고 새 초대를 만든다. 내역은 시트에 그대로 있다. */
+function cutPhones() {
+  const ui = SpreadsheetApp.getUi(), props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('URL')) return ui.alert('먼저 "시작하기, 내 폰 연결"을 눌러 주세요.');
+  if (ui.alert('두 폰의 연결을 모두 끊을까요?', '내역은 그대로 남고, 두 폰 모두 새 초대 단어로 다시 연결해야 해요.', ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  ['KEY_a', 'KEY_b'].forEach((k) => props.setProperty(k, newKey_()));
+  showInvites_(['a', 'b']);
+}
+
+function inviteText_(who, renew) {
+  return '초대 단어: ' + makeInvite_(who, 'ko', renew).words + '\n서버 주소: ' + PropertiesService.getScriptProperties().getProperty('URL');
+}
+
+/**
+ * '폰 연결' 탭. 구글 계정으로 시트를 열 수 있는 사람은 새 폰에서 칸을 체크해 초대 글을 받는다.
+ * 구글 시트 아이폰 앱에는 메뉴가 없어서 체크 칸을 단추로 쓴다.
+ */
+function phones_(ss, names) {
+  let sh = ss.getSheetByName(PHONES);
+  if (sh && (sh.getMaxColumns() < 4 || sh.getMaxRows() < 6 || sh.getRange(4, 1).getValues()[0][0] !== '누구')) { ss.deleteSheet(sh); sh = null; }
+  if (!sh) {
+    sh = ss.insertSheet(PHONES);
+    sh.setTabColor(LOOK.head);
+    sh.setHiddenGridlines(true);
+    sh.getRange(1, 1).setValue('폰 연결').setFontSize(18).setFontWeight('bold');
+    sh.getRange(2, 1).setValue('체크 → 초대 글 복사 → 새 폰의 두부에 붙여넣기, 15분').setFontColor(LOOK.gray);
+    sh.getRange(4, 1, 1, 4).setValues([['누구', '새 폰', '잃어버린 폰', '초대 글']]).setBackground(LOOK.head).setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+    sh.getRange(5, 2, 2, 2).insertCheckboxes();
+    sh.getRange(5, 1, 2, 4).setVerticalAlignment('middle').setWrap(true);
+    [110, 70, 100, 330].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    sh.setRowHeights(5, 2, 90);
+  }
+  sh.getRange(5, 1, 2, 1).setValues([[text_(names.a)], [text_(names.b)]]);
+}
+
+/** 사람이 시트를 고칠 때마다 불린다. 자동으로 만드는 탭이면 알려 주고 5분 안에 되돌린다. */
+function edited(e) {
+  const name = e.range.getSheet().getName(), p = PropertiesService.getScriptProperties();
+  if (name === PHONES) return phoneTick_(e);
+  if (!TABS.includes(name) && name !== DATA) return;
+  p.setProperty('DIRTY', '1');
+  e.source.toast('5분 안에 되돌아가요', '수정은 앱에서', 10);
+}
+
+function phoneTick_(e) {
+  const r = e.range, row = r.getRow(), col = r.getColumn();
+  if (row < 5 || row > 6 || col < 2 || col > 3 || e.value !== 'TRUE') return;
+  const p = PropertiesService.getScriptProperties();
+  r.setValue(false);
+  // 잃어버린 폰이면 새 폰이 연결되는 순간 이전 폰이 끊긴다.
+  r.getSheet().getRange(row, 4).setValue(p.getProperty('URL') ? inviteText_(row === 5 ? 'a' : 'b', col === 3) : '컴퓨터에서 메뉴 두부 → 시작하기 먼저');
+  p.setProperty('SHOWN', String(Date.now() + INVITE_MS));
+}
+
+/** 기한이 지난 초대 글을 지운다. */
+function clearShown_() {
+  const p = PropertiesService.getScriptProperties(), until = Number(p.getProperty('SHOWN')), sh = book_().getSheetByName(PHONES);
+  if (!until || until > Date.now()) return;
+  if (sh) sh.getRange(5, 4, 2, 1).setValues([[''], ['']]);
+  p.deleteProperty('SHOWN');
+}
+
+function showInvites_(list) {
+  const v = view_(load_());
+  const block = (who) => '<h3>' + String(v.names[who]).replace(/[&<>"]/g, '') + '</h3><textarea readonly rows="4" onclick="this.select()" style="width:100%;font-size:15px">' + inviteText_(who, false) + '</textarea>';
+  const html = '<div style="font-family:sans-serif"><p>아래 글을 통째로 복사해서 앱의 초대 단어 칸에 붙여 넣으세요.</p>' + list.map(block).join('') + '<p>15분 안에 한 번만 쓸 수 있어요.</p></div>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(480).setHeight(200 + 150 * list.length), '초대');
+}
+
+/* ---------- 요청 받기 ---------- */
+
+/** 단축어는 주소 하나만 쓴다. 주소 끝의 k가 누구 폰인지 알려 주고, op=today를 붙이면 오늘 정리를 글로 돌려준다. */
+function doGet(e) {
+  const p = (e && e.parameter) || {}, who = whoIs_(p.k), props = PropertiesService.getScriptProperties();
+  if (!who && !p.k && !p.ping && !props.getProperty('JOINED_a') && !props.getProperty('JOINED_b')) return hello_();
+  if (!who) return ContentService.createTextOutput(p.k ? '연결 끊김, 앱에서 주소 다시 복사' : '두부 서버 켜짐');
+  if (p.op !== 'today') return ContentService.createTextOutput('연결됨');
+  PropertiesService.getScriptProperties().setProperty('DAILY_' + who, String(Date.now()));
+  newDay_();
+  return ContentService.createTextOutput(today_().text);
+}
+
+/**
+ * 배포하고 나온 주소를 처음 열면 시트를 준비하고 폰 연결로 보낸다. 시트로 돌아가 주소를 붙여 넣지 않아도 된다.
+ * 폰이 하나라도 연결된 뒤에는 나오지 않는다.
+ */
+function hello_() {
+  const lock = LockService.getScriptLock();
+  let ko = true, link = '';
+  try { ko = /^ko/.test(Session.getActiveUserLocale()); } catch (err) { console.error(err); }
+  try {
+    lock.waitLock(25000);
+    setup();
+    const url = myUrl_();
+    if (url) {
+      PropertiesService.getScriptProperties().setProperty('URL', url);
+      link = APP + 'install.html#s=' + Utilities.base64Encode(url) + '&w=' + encodeURIComponent(makeInvite_('a', ko ? 'ko' : 'en', false).words);
+    }
+  } catch (err) { console.error(err); } finally { lock.releaseLock(); }
+  const say = link
+    ? (ko ? ['시트 준비 끝', '15분 안에 폰을 연결하세요.', '폰 연결하기'] : ['Your sheet is ready', 'Connect your phone within 15 minutes.', 'Connect my phone'])
+    : (ko ? ['거의 다 됐어요', '주소창의 주소를 복사하고, 시트의 메뉴 두부 → 시작하기에 붙여 넣으세요.'] : ['Almost done', 'Copy the address of this page. In your sheet, open the menu 두부 → 시작하기 and paste it.']);
+  return HtmlService.createHtmlOutput('<div style="font:18px/1.5 -apple-system,sans-serif;max-width:420px;margin:12vh auto;padding:0 20px;text-align:center"><h1 style="font-size:28px;margin:0">' + say[0] + '</h1><p>' + say[1] + '</p>'
+    + (link ? '<a href="' + link.replace(/&/g, '&amp;') + '" target="_top" style="display:block;padding:16px;border-radius:16px;background:#6f5f96;color:#fff;font-weight:600;text-decoration:none">' + say[2] + '</a>' : '') + '</div>')
+    .setTitle('두부').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/** 이 서버의 주소. 구글이 가끔 열리지 않는 주소를 알려 주기 때문에 정말 열리는지 보고 쓴다. */
+function myUrl_() {
+  const url = ScriptApp.getService().getUrl() || '';
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) return '';
+  try { return UrlFetchApp.fetch(url + '?ping=1', { muteHttpExceptions: true }).getContentText() === '두부 서버 켜짐' ? url : ''; } catch (err) { console.error(err); return ''; }
+}
+
+function doPost(e) {
+  let q;
+  try { q = JSON.parse(e.postData.contents); } catch (err) { return reply_({ ok: false, error: 'bad_json' }); }
+  if (e.parameter && e.parameter.k) q = Object.assign({}, q, { key: e.parameter.k, op: 'capture' });
+  const who = whoIs_(q.key);
+  if (!who && q.op !== 'join') return reply_({ ok: false, error: 'bad_key', text: 'key가 맞지 않아요.' });
+  const run = { sync: sync_, capture: capture_, today: today_, invite: invite_, join: join_ }[q.op];
+  if (!run) return reply_({ ok: false, error: 'bad_op' });
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) return reply_({ ok: false, error: 'busy' });
+  try {
+    return reply_(Object.assign({ ok: true, v: VERSION }, run(q, who)));
+  } catch (err) {
+    console.error(err);
+    return reply_({ ok: false, error: 'server', text: String(err.message || err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function reply_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function whoIs_(key) {
+  const p = PropertiesService.getScriptProperties();
+  return typeof key === 'string' && key.length > 20 ? ['a', 'b'].find((w) => p.getProperty('KEY_' + w) === key) : null;
+}
+
+/* ---------- 초대 ---------- */
+
+/** 하루 동안 한 번만 쓸 수 있는 낱말 네 개를 만든다. 새로 만들면 앞의 것은 사라진다. */
+function makeInvite_(who, lang, renew) {
+  const list = WORDS[lang === 'ko' ? 'ko' : 'en'];
+  const hex = Utilities.getUuid(); // 앞 여덟 자리는 모두 무작위다
+  const words = [0, 2, 4, 6].map((i) => list[parseInt(hex.slice(i, i + 2), 16) % 128]).join(' ');
+  const until = Date.now() + INVITE_MS;
+  PropertiesService.getScriptProperties().setProperty('INVITE_' + who, JSON.stringify({ words: plain_(words), until, left: 10, renew: !!renew }));
+  return { words, until };
+}
+
+function plain_(v) { return String(v || '').normalize('NFC').toLowerCase().replace(/[^\p{L}]/gu, ''); }
+
+function invite_(q, who) {
+  // 내 새 폰으로 옮길 때는 key를 그대로 두어 단축어가 계속 되고, 상대를 초대하면 상대의 이전 폰은 끊긴다.
+  const to = q.mine ? who : who === 'a' ? 'b' : 'a';
+  return makeInvite_(to, q.lang, !q.mine);
+}
+
+/** 낱말이 맞으면 key를 주고 초대를 지운다. 열 번 틀리면 초대가 사라진다. */
+function join_(q) {
+  const p = PropertiesService.getScriptProperties(), said = plain_(q.words);
+  const open = ['a', 'b'].map((who) => ({ who, inv: JSON.parse(p.getProperty('INVITE_' + who) || 'null') })).filter((x) => x.inv && x.inv.until > Date.now());
+  const hit = open.find((x) => x.inv.words === said);
+  if (!hit) {
+    open.forEach(({ who, inv }) => {
+      if (inv.left > 1) p.setProperty('INVITE_' + who, JSON.stringify(Object.assign(inv, { left: inv.left - 1 })));
+      else p.deleteProperty('INVITE_' + who);
+    });
+    return { ok: false, error: 'bad_words', text: '초대 단어가 맞지 않아요.' };
+  }
+  p.deleteProperty('INVITE_' + hit.who);
+  // 맨 처음 연결한 폰의 시간대를 이 가계부의 시간대로 삼는다. 이미 쓰던 가계부는 바꾸지 않는다.
+  if (!p.getProperty('JOINED_a') && !p.getProperty('JOINED_b') && /^[A-Za-z]+(\/[\w+-]+)+$/.test(q.tz || '')) {
+    try { book_().setSpreadsheetTimeZone(q.tz); p.setProperty('TZ', q.tz); } catch (err) { console.error(err); }
+  }
+  if (hit.inv.renew) p.setProperty('KEY_' + hit.who, newKey_());
+  p.setProperty('JOINED_' + hit.who, String(Date.now()));
+  return { key: p.getProperty('KEY_' + hit.who), who: hit.who };
+}
+
+function newKey_() { return Utilities.getUuid() + Utilities.getUuid().slice(0, 8); }
+
+/* ---------- 저장소 ---------- */
+
+function book_() { return SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')); }
+
+function dataSheet_(ss) {
+  let sh = ss.getSheetByName(DATA);
+  // 칸이 밀리거나 지워진 원본은 이름을 바꿔 남겨 두고 새로 만든다. 내역은 폰에서 다시 채운다.
+  if (sh && (sh.getMaxColumns() < 4 || String(sh.getRange(1, 1, 1, 4).getValues()[0]) !== String(HEAD))) {
+    sh.setName(DATA + ' 손상 ' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') + ' ' + newKey_().slice(0, 4));
+    sh = null;
+  }
+  if (!sh) {
+    sh = ss.insertSheet(DATA);
+    sh.getRange(1, 1, 1, 4).setValues([HEAD]);
+    warn_(sh, '앱의 원본, 수정 금지');
+    sh.hideSheet();
+  }
+  return sh;
+}
+
+/** 고치려고 하면 구글 시트가 먼저 물어보게 한다. */
+function warn_(sh, why) { sh.protect().setDescription(why).setWarningOnly(true); }
+
+/** 시트는 처음 크기(1000줄, 26칸) 밖에는 쓸 수 없어서 모자라면 늘린다. */
+function fit_(sh, rows, cols) {
+  const r = sh.getMaxRows(), c = sh.getMaxColumns();
+  if (r < rows) sh.insertRowsAfter(r, rows - r);
+  if (c < cols) sh.insertColumnsAfter(c, cols - c);
+}
+
+/** 읽을 수 있는 줄만 쓴다. 사람이 시트를 건드려 망가진 줄은 건너뛴다. */
+function readRow_(r, i) {
+  try {
+    const doc = JSON.parse(r[3]), rev = Number(r[1]);
+    return rev > 0 && doc.id === String(r[0]) && clean_(doc) ? { row: i + 2, id: doc.id, rev, updated: Number(doc.updated), doc } : null;
+  } catch (e) { return null; }
+}
+
+function load_() {
+  const sh = dataSheet_(book_()), p = PropertiesService.getScriptProperties();
+  const n = sh.getLastRow() - 1;
+  const rows = n > 0 ? sh.getRange(2, 1, n, 4).getValues() : [];
+  const byId = {};
+  rows.map(readRow_).filter(Boolean).forEach((d) => { if (!byId[d.id] || byId[d.id].updated <= d.updated) byId[d.id] = d; });
+  const docs = Object.keys(byId).map((id) => byId[id]);
+  const top = docs.reduce((m, d) => Math.max(m, d.rev), 0), rev = Math.max(top, Number(p.getProperty('REV')));
+  // 내역은 지워도 줄이 남으니, 줄 수가 줄었거나 마지막 번호가 없으면 시트가 망가진 것이다. EPOCH가 바뀌면 폰들이 가진 내역을 모두 다시 올린다.
+  if (docs.length < Number(p.getProperty('COUNT')) || top < rev) {
+    p.setProperty('EPOCH', newKey_().slice(0, 12));
+    p.setProperty('EPOCH_AT', String(Date.now()));
+    mark_(p, docs.length, top);
+    p.setProperty('DIRTY', '1');
+  }
+  return { sh, docs, byId, rev };
+}
+
+function mark_(p, count, rev) { p.setProperty('COUNT', String(count)); p.setProperty('REV', String(rev)); }
+
+/** 나중에 고친 쪽이 이긴다. 바뀐 게 있으면 새 rev를 매긴다. */
+function save_(db, incoming) {
+  const rev = db.rev + 1;
+  const added = [];
+  let changed = 0;
+  incoming.forEach((doc) => {
+    const old = db.byId[doc.id];
+    if (old && old.updated >= doc.updated) return;
+    const row = [doc.id, rev, doc.updated, JSON.stringify(doc)];
+    changed++;
+    if (old) {
+      Object.assign(old, { rev, updated: doc.updated, doc });
+      if (old.row) db.sh.getRange(old.row, 1, 1, 4).setValues([row]);
+      else added[added.findIndex((r) => r[0] === doc.id)] = row;
+    } else {
+      const rec = { row: 0, id: doc.id, rev, updated: doc.updated, doc };
+      db.byId[doc.id] = rec;
+      db.docs.push(rec);
+      added.push(row);
+    }
+  });
+  if (added.length) {
+    const next = db.sh.getLastRow() + 1;
+    fit_(db.sh, next + added.length - 1, 4);
+    db.sh.getRange(next, 1, added.length, 4).setValues(added);
+  }
+  if (changed) {
+    db.rev = rev;
+    const p = PropertiesService.getScriptProperties();
+    mark_(p, db.docs.length, rev);
+    p.setProperty('DIRTY', '1');
+  }
+  return changed;
+}
+
+/** 앱에서 온 값을 그대로 믿지 않고 아는 항목만 골라 담는다. */
+function clean_(d) {
+  if (!d || typeof d.id !== 'string' || !/^[\w-]{1,60}$/.test(d.id) || !(d.updated >= 0)) return null;
+  const base = { id: d.id, kind: d.kind, updated: Math.min(Number(d.updated), Date.now() + 60000) };
+  if (d.deleted) base.deleted = true;
+  const s = (v, n) => String(v == null ? '' : v).slice(0, n);
+  if (d.kind === 'cat') return Object.assign(base, { name: s(d.name, 30), dir: d.dir === 'in' ? 'in' : 'out', order: Number(d.order) || 0, icon: /^[a-z0-9-]{1,30}$/.test(d.icon || '') ? d.icon : '' });
+  if (d.kind === 'cfg') return Object.assign(base, { value: s(d.value, /^lang_/.test(d.id) ? 30000 : /^set_/.test(d.id) ? 1000 : 100) });
+  // 결제인지 애매해서 묻는 글. 답하고 나면 내용은 지우고 답만 남는다.
+  if (d.kind === 'ask') return /^[A-Z]{3}$/.test(d.cur) && Number.isInteger(d.amt) && d.amt > 0 && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? Object.assign(base, {
+    from: s(d.from, 120), subj: s(d.subj, 120), app: s(d.app, 40), text: d.say || d.deleted ? '' : s(d.text, 300), amt: d.amt, cur: d.cur, type: d.type === 'in' ? 'in' : 'out', shop: d.say === 'no' ? '' : s(d.shop, 100),
+    by: d.by === 'b' ? 'b' : 'a', date: d.date, time: /^\d{2}:\d{2}$/.test(d.time) ? d.time : '', at: Number(d.at) || 0, say: d.say === 'yes' || d.say === 'no' ? d.say : '' }) : null;
+  if (d.kind !== 'tx' && d.kind !== 'rule') return null;
+  // cents는 base 단위로 바꾼 금액이다. base가 비어 있으면 아직 그날 환율을 못 받은 것이다.
+  const code = (v) => (/^[A-Z]{3}$/.test(v || '') ? v : ''), whole = (v) => Number.isInteger(v) && v >= 0 && v <= 1e13;
+  const cur = code(d.cur) || 'CAD', amt = d.cur ? d.amt : d.cents, unit = d.cur ? code(d.base) : 'CAD';
+  const who = ['both', 'a', 'b'].includes(d.who) ? d.who : 'both', by = d.by === 'b' ? 'b' : 'a', cat = d.cat && /^[\w-]{1,60}$/.test(d.cat) ? d.cat : '';
+  if (d.kind === 'rule') return whole(d.amt) && d.amt && d.day >= 1 && d.day <= 31 && d.day % 1 === 0 && /^20\d{2}-(0[1-9]|1[0-2])$/.test(d.from)
+    ? Object.assign(base, { type: d.type === 'in' ? 'in' : 'out', amt: d.amt, cur, cat, memo: s(d.memo, 200), who, by, day: d.day, from: d.from }) : null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date) || !whole(amt) || !amt || !whole(d.cents) || (unit && !d.cents)) return null;
+  return Object.assign(base, {
+    date: d.date, time: /^\d{2}:\d{2}$/.test(d.time) ? d.time : '', type: d.type === 'in' ? 'in' : 'out', amt, cur, cents: d.cents, base: unit,
+    cat, memo: s(d.memo, 200), who, by, rule: /^[\w-]{1,60}$/.test(d.rule || '') ? d.rule : '', pend: !!d.pend, raw: s(d.raw, 200), src: s(d.src, 60), hint: /^[\w-]{1,60}$/.test(d.hint || '') ? d.hint : '',
+    apart: /^[\w,-]{1,600}$/.test(d.apart || '') ? d.apart : '',
+  });
+}
+
+function sync_(q, who) {
+  const p = PropertiesService.getScriptProperties(), other = who === 'a' ? 'b' : 'a';
+  const db = load_();
+  const sent = Array.isArray(q.changes) ? q.changes : [];
+  const good = sent.map(clean_);
+  // 앱은 모르는 값(중복 결제를 가리는 데 쓰는 것)은 원래 내역에서 이어받는다.
+  good.filter(Boolean).forEach((d) => {
+    const old = db.byId[d.id];
+    if (old && old.doc.via) Object.assign(d, { via: old.doc.via, at: old.doc.at });
+    // 물어본 글이 결제가 되면 받은 시각을 이어받아 뒤에 오는 알림과 합쳐진다.
+    const ask = !old && d.kind === 'tx' && db.byId[d.id.replace(/^y/, '')];
+    if (ask && ask.doc.kind === 'ask') Object.assign(d, { via: 'alert', at: ask.doc.at });
+  });
+  save_(db, good.filter((d) => d && d.kind === 'rule'));
+  save_(db, good.filter((d) => d && d.kind !== 'rule').map((d) => late_(db, d)));
+  monthly_(db);
+  const since = Number(q.since) || 0;
+  return {
+    rev: db.rev, epoch: PropertiesService.getScriptProperties().getProperty('EPOCH') || '0',
+    docs: db.docs.filter((d) => d.rev > since).map((d) => d.doc),
+    rejected: sent.filter((d, i) => !good[i]).map((d) => String(d && d.id)),
+    sheet: book_().getUrl(),
+    // 앱의 시작 안내가 어디까지 됐는지 보여 준다.
+    partner: Number(p.getProperty('JOINED_' + other)), joined: Number(p.getProperty('JOINED_' + who)), seen: JSON.parse(p.getProperty('SEEN_' + who) || 'null'), daily: !!p.getProperty('DAILY_' + who), backup: backups_().pop() || null,
+  };
+}
+
+/* ---------- 고정 지출 ---------- */
+
+/** 그날이 된 고정 지출을 넣는다. 앱의 monthly와 같은 규칙이고 id도 같아서 어느 쪽이 먼저 만들어도 하나다. */
+function monthly_(db) {
+  const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), main = main_(db), made = [];
+  const paid = db.docs.map((d) => d.doc).filter((t) => t.kind === 'tx' && !t.deleted && !t.rule);
+  db.docs.map((d) => d.doc).filter((r) => r.kind === 'rule' && !r.deleted).forEach((r) => {
+    for (let y = Number(r.from.slice(0, 4)), k = Number(r.from.slice(5)); ; k === 12 ? (y++, k = 1) : k++) {
+      const m = y + '-' + String(k).padStart(2, '0'), id = r.id + '-' + m;
+      const date = m + '-' + String(Math.min(r.day, new Date(Date.UTC(y, k, 0)).getUTCDate())).padStart(2, '0');
+      if (date > today) break;
+      if (db.byId[id]) continue;
+      const rate = rate_(r.cur, main, date);
+      // 이미 확인한 결제와 겹치면 확인 전으로 넣어 앱이 중복인지 묻게 한다.
+      const pend = paid.some((t) => !t.pend && t.amt === r.amt && t.cur === r.cur && t.type === r.type && near_(t, { date, rule: r.id }));
+      made.push({ id, kind: 'tx', updated: r.updated, rule: r.id, date, time: '', type: r.type, amt: r.amt, cur: r.cur, cents: rate ? Math.max(1, Math.round(r.amt * rate)) : 0, base: rate ? main : '', cat: r.cat, memo: r.memo, who: r.who, by: r.by, pend, raw: '', src: '매달', hint: '', apart: '' });
+    }
+  });
+  if (made.length) save_(db, made);
+  PropertiesService.getScriptProperties().setProperty('MONTHLY', today);
+}
+
+/** 고정 지출을 끄거나 고친 것을 모르는 폰이 그 뒤의 달을 만들어 보내면, 끈 것은 지우고 고친 것은 맞춘다. */
+function late_(db, d) {
+  const r = d.kind === 'tx' && !db.byId[d.id] && d.id.slice(0, -8) === d.rule && db.byId[d.rule] && db.byId[d.rule].doc;
+  if (!r || r.kind !== 'rule' || d.updated >= r.updated || d.date <= Utilities.formatDate(new Date(r.updated), TZ, 'yyyy-MM-dd')) return d;
+  if (r.deleted) return Object.assign(d, { deleted: true, updated: r.updated });
+  const same = r.cur === main_(db);
+  return Object.assign(d, { type: r.type, amt: r.amt, cur: r.cur, cents: same ? r.amt : 0, base: same ? r.cur : '', cat: r.cat, memo: r.memo, who: r.who, by: r.by, updated: r.updated });
+}
+
+/** today 다음에 처음 오는 달 */
+function nextMonth_(day, today) {
+  const y = Number(today.slice(0, 4)), k = Number(today.slice(5, 7)), last = new Date(Date.UTC(y, k, 0)).getUTCDate();
+  return Math.min(day, last) > Number(today.slice(8)) ? today.slice(0, 7) : new Date(Date.UTC(y, k, 1)).toISOString().slice(0, 7);
+}
+
+/** 앱을 아무도 열지 않은 날에도 하루에 한 번 고정 지출을 넣는다. */
+function newDay_() {
+  if (PropertiesService.getScriptProperties().getProperty('MONTHLY') === Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd')) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try { monthly_(load_()); } finally { lock.releaseLock(); }
+}
+
+/* ---------- 결제 알림 받기 ---------- */
+
+/** 메인 돈 단위. 앱의 설정에서 고른다. */
+function main_(db) { return (db.byId.cur_main && db.byId.cur_main.doc.value) || 'CAD'; }
+
+/** 그날 from 돈 1이 to 돈으로 얼마인지. 못 받으면 0이고, 앱이 나중에 채운다. */
+function rate_(from, to, date) {
+  if (from === to) return 1;
+  try {
+    const start = new Date(new Date(date + 'T12:00Z').getTime() - 10 * 86400000).toISOString().slice(0, 10);
+    const r = UrlFetchApp.fetch('https://api.frankfurter.dev/v2/rates?base=EUR&quotes=' + from + ',' + to + '&from=' + start + '&to=' + date, { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return 0;
+    const last = { EUR: 1 };
+    JSON.parse(r.getContentText()).sort((a, b) => (a.date < b.date ? -1 : 1)).forEach((x) => { last[x.quote] = x.rate; });
+    return last[from] && last[to] ? last[to] / last[from] : 0;
+  } catch (e) { console.error(e); return 0; }
+}
+
+/** 글에서 금액과 단위를 찾는다. 단위가 붙은 금액이 먼저고, 없으면 소수점 두 자리 숫자를 메인 단위로 본다. */
+/** 숫자 글을 읽는다. 쉼표나 점 뒤가 한두 자리면 소수, 세 자리면 천 단위다. */
+function number_(v) {
+  const m = String(v).match(/^(.*?)(?:[.,](\d{1,2}))?$/);
+  return Number(m[1].replace(/[.,]/g, '') + '.' + (m[2] || '0'));
+}
+
+const NUM = '(\\d(?:[\\d.,]*\\d)?)';
+
+function amount_(text, main, bare) {
+  const re = new RegExp('(?:\\b(US|CA|C|AU|A|NZ|HK|NT|S))?\\$\\s?' + NUM + '(?:\\s?(' + CODES + ')\\b)?|([₩￦€£¥₫฿₱₹])\\s?' + NUM + '|\\b(' + CODES + ')\\s?' + NUM + '|' + NUM + '\\s?(?:(' + CODES + ')\\b|([$₩￦€£¥₫฿₱₹원엔円])(?!\\s?\\d))', 'i');
+  const m = text.match(re), val = (v) => Math.round(number_(v) * 100);
+  // 그냥 $는 메인이 달러를 쓰는 나라면 그 달러, 아니면 미국 달러다.
+  const dollar = ['CAD', 'USD', 'AUD', 'NZD', 'HKD', 'TWD', 'SGD'].includes(main) ? main : 'USD';
+  if (m) return { amt: val(m[2] || m[5] || m[7] || m[8]), cur: m[2] || m[10] === '$' ? (m[3] || SIGNS[(m[1] || '').toUpperCase()] || dollar).toUpperCase() : SIGNS[m[4] || m[10]] || (m[6] || m[9]).toUpperCase() };
+  const n = text.match(/\d[\d,]*\.\d{2}\b/) || (bare && text.match(new RegExp(NUM)));
+  return n ? { amt: val(n[0]), cur: main } : null;
+}
+
+/** 알림이나 단축어 "거래"에서 금액과 가게를 읽는다. 읽지 못하면 이유를 돌려준다. */
+function parse_(q, main) {
+  const s = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const title = s(q.title), sub = s(q.subtitle), body = s(q.body), amount = s(q.amount), merchant = s(q.merchant);
+  const all = [title, sub, body].filter(Boolean).join(' | ');
+  // 금액 자리를 ¤로 바꾸면 문장 모양만 보고 무슨 알림인지 알 수 있다.
+  const said = all.replace(new RegExp('(?:\\b[A-Z]{1,3})?[$₩￦€£¥₫฿₱₹]\\s?' + NUM + '(?:\\s?(?:' + CODES + ')\\b)?|\\b(?:' + CODES + ')\\s?' + NUM + '|' + NUM + '\\s?(?:(?:' + CODES + ')\\b|[$₩￦€£¥₫฿₱₹원엔円](?!\\s?\\d))', 'gi'), '¤');
+  const refund = /refund|환불|승인 ?취소|결제 ?취소/i.test(said);
+  const bought = !/paid you\b/i.test(said) && /\b(purchase|charge|transaction|debit|withdrawal|authori[sz]ation) (of|for) ¤|¤ (?!off)((was|has been|is|CAD) ){0,2}(spent|charged|purchase|transaction|paid|at )|\b(spent|paid|charged|authori[sz]ed) (\w+ ){0,4}¤|승인|사용|결제(?! ?(예정|대금|일))/i.test(said);
+  // 가게가 보내는 주문 메일과 영수증
+  const receipt = /thank(s| you) for (shopping|buying|your (\w+ ){0,3}(order|purchase|booking|reservation))\b|order (is |has been )?(confirm|total|placed|received)|\b(your|payment|e-?) ?receipt\b|receipt (from|for)|\breceipts\b|영수증|주문 ?(완료|확인|내역)/i.test(said);
+  const why = /declin|거절|not approved|unsuccessful|verification code|one.?time (pass|code|pin)|인증번호/i.test(said) ? '결제 알림이 아님'
+    : !receipt && /payment (has been |was )?(received|posted)|(received|for) your (\w+ )?payment/i.test(said) ? '카드값 알림' // 병원이나 가게의 영수증도 '결제해 주셔서 감사합니다'라고 한다
+    : /payment (of ¤ )?to your|received (a |your )?payment (of ¤ )?(on|for) your (\w+ ){0,3}(card|visa|mastercard|amex|line of credit)\b|(card|visa|mastercard|amex|line of credit) payment (of ¤ )?(was |has been |is )?(received|posted)|결제 ?예정|결제 ?대금|카드 ?대금|납부|청구/i.test(said) ? '카드값 알림'
+    : !/received|sent you/i.test(said) && /\btransfer.*(chequing|checking|savings?|account|TFSA|RRSP|visa|mastercard|credit card)\b.*\b(to|and|from)\b.*(chequing|checking|savings?|account|TFSA|RRSP|visa|mastercard|credit card)\b|between your accounts|내 계좌/i.test(said) ? '내 계좌끼리 옮긴 돈'
+    : bought || refund ? ''
+    : /\b(shipped|out for delivery|delivered|on (its|the) way)\b|배송/i.test(said) ? '배송 알림'
+    : receipt ? ''
+    : /\b(is|are|was) due\b|\bwill (be|change|renew|increase)\b|¤ (thousand|million|billion|trillion)|\bnow ¤|payment (is )?due|payment .*\bis due|minimum payment|statement|명세서|balance|available credit|credit limit|잔액|한도|¤ off|% off|coupon|promo|offer|\bsale\b|\bdeals?\b|(over|under|only|from|starting at|as low as) ¤|쿠폰|할인|특가|세일|\bsave (up to )?¤|\bearn\b/i.test(said) ? '결제 알림이 아님' : '';
+  if (why) return { skip: why };
+  // 영수증에 금액이 여럿이면 합계를 고른다.
+  const sum = amount || bought ? null : all.match(/(?<!sub|sub[ -]|[a-z])(?:total(?! sav)|합계|총액).{0,40}/i);
+  const got = (sum && /[$₩￦€£¥₫฿₱₹원엔円]|\d\.\d{2}/.test(sum[0]) && amount_(sum[0], main || 'CAD')) || amount_(amount || all, main || 'CAD', !!amount);
+  if (!got) return { skip: '금액이 없음' };
+  if (!(got.amt > 0)) return { skip: '금액이 0' };
+  // 누가 누구에게 보냈는지로 송금의 방향을 정한다.
+  const sentTo = !refund && !/sent you\b/i.test(said) && said.match(/\b(?:transfer|sent|payment)\b.*? to (?!you\b|your\b)(.+?)(?= (?:was|has|is|on|from|for)\b| \||[.,;](?: |$)|$)/i);
+  const from = said.match(/(?:^|[:.!|] ?)([^:.!|]+?) (?:has |just )?(?:sent|paid) you\b/i);
+  // 결제라는 말이 없으면 결제인지 앱에서 묻는다. 지갑 알림처럼 본문이 금액뿐이면 결제로 본다.
+  const clear = !!(amount || merchant || bought || receipt || refund || sentTo || from || /^[\s\d.,$₩￦€£¥₫฿₱₹원엔円A-Z]+$/.test(body) || /paid you|received|deposited|deposit of|direct deposit|입금|credited|payroll/i.test(said));
+  if (!clear && !said.includes('¤')) return { skip: '금액이 없음' };
+  const type = refund || (!bought && !sentTo && /sent you|paid you|received|deposit|입금|credited|payroll/i.test(said)) ? 'in' : 'out';
+  let shop = merchant, real = !!merchant; // real: 보낸 사람이 아니라 문장에서 읽은 가게 이름
+  if (!shop) {
+    const day = '(?:\\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun|today)';
+    // on이나 for가 가게 이름에 들어 있기도 해서, 뒤에 카드나 날짜, 금액이 올 때만 거기서 끊는다.
+    const at = said.match(new RegExp('(?:(?<!\\b(?:account|bank) )\\bat|\\bfrom|@) (.+?)(?= (?:and (?:it|has|was)\\b|(?:on|with|using) (?:your|a|the|card|visa|mastercard|amex|debit|credit|' + day + ')|for (?:¤|your|a\\b)|was\\b|has\\b|ending\\b|¤|\\|)|[.,;](?: |$)|$)', 'i'));
+    // 페이팔처럼 메일 제목이 '가게: 금액'인 것
+    const head = said.includes('¤') && sub.match(/^([^:]{2,}?)[ .…]*: *[^\s\d]*\d[\d.,]*( ?[A-Z]{3})?$/);
+    real = !!(sentTo || from || head || at);
+    if (sentTo) shop = sentTo[1];
+    else if (from) shop = sub && from[1].startsWith(title) ? from[1].slice(title.length).trim() : from[1];
+    else if (head) shop = head[1];
+    else if (at && !/^(your|the|my) (card|account|visa|bank|credit|debit|chequing|savings)\b/i.test(at[1])) shop = at[1];
+    else if (title && !/[$₩€£¥]|purchase|transaction|transfer|alert|spent|결제|승인|거래/i.test(title)) shop = title;
+  }
+  return { amt: got.amt, cur: got.cur, type, shop: s(shop).slice(0, 100), real, clear };
+}
+
+function capture_(q, who) {
+  const r = read_(q, who);
+  const p = PropertiesService.getScriptProperties(), seen = JSON.parse(p.getProperty('SEEN_' + who) || 'null');
+  // 결제가 한 번 들어온 뒤에는 광고 메일 같은 것이 와도 '들어옴'을 그대로 둔다.
+  if (r.added || !seen || !seen.ok) p.setProperty('SEEN_' + who, JSON.stringify({ at: Date.now(), ok: r.added, text: r.text.slice(0, 100) }));
+  return r;
+}
+
+/** 이름과 문장을 견줄 때 쓰는 모양. 지점이나 주문 번호는 뺀다. */
+function plainName_(x) { return String(x || '').toLowerCase().replace(/[#*\d]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+/** 같은 가게로 볼 만한지. HANNAM과 Hannam Supermarket처럼 첫 낱말이 같으면 같은 가게다. */
+function sameShop_(a, b) {
+  const x = plainName_(a), y = plainName_(b), first = (v) => v.split(/[^\p{L}]+/u).filter((w) => w.length > 2 && !/^(the|tst|paypal|store|shop)$/.test(w))[0];
+  return !!x && !!y && (x.includes(y) || y.includes(x) || (!!first(x) && first(x) === first(y)));
+}
+/** 전에 같은 사람이 보낸 비슷한 글에 뭐라고 답했는지. 제목까지 같으면 그 답을, 아니면 두 번 넘게 같은 답일 때만 따른다. */
+function said_(db, from, subj) {
+  const past = db.docs.map((d) => d.doc).filter((d) => d.kind === 'ask' && d.say && d.from === from).sort((x, y) => y.updated - x.updated);
+  const same = past.find((d) => d.subj === subj);
+  return same ? same.say : past.length > 1 && past.every((d) => d.say === past[0].say) ? past[0].say : '';
+}
+const LATE = 24 * 3600000; // 이메일은 결제하고 한참 뒤에 오기도 한다
+/** 이 결제에 이미 합친 앱들. 같은 가게에서 같은 금액을 두 번 써도 메일이 하나씩 짝을 찾게 한다. */
+function got_(id, app) {
+  const p = PropertiesService.getScriptProperties(), all = JSON.parse(p.getProperty('GOT') || '[]');
+  if (app) p.setProperty('GOT', JSON.stringify(all.concat([[id, app]]).slice(-80)));
+  return all.filter((x) => x[0] === id).map((x) => x[1]);
+}
+function read_(q, who) {
+  const now = new Date(), app = String(q.app || (q.merchant || q.amount ? 'Apple Pay' : '알림')).slice(0, 40);
+  const via = q.merchant || q.amount ? 'tap' : 'alert', text = [q.title, q.subtitle, q.body, q.amount].filter(Boolean).join(' | ');
+  const skip = (why, keep) => { if (keep) log_(now, who, app, text, why); return { added: false, text: why }; };
+  // 결제가 아닌 메일과 문자는 여기서 끝난다. 금액이 없으면 내용을 어디에도 남기지 않는다.
+  const first = parse_(q, 'CAD');
+  if (first.skip) return skip(first.skip, first.skip !== '금액이 없음' && !/code|인증번호|\bpin\b/i.test(text));
+  const db = load_(), main = main_(db), p = parse_(q, main);
+  // 여행 중에는 시간대가 다르다. 폰이 보낸 현지 시각이 있으면 그것을 쓴다.
+  const here = String(q.when || '').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/), near = here && Math.abs(new Date(here[1] + 'T' + here[2] + 'Z') - now) < 2 * 86400000;
+  const date = near ? here[1] : Utilities.formatDate(now, TZ, 'yyyy-MM-dd'), time = near ? here[2] : Utilities.formatDate(now, TZ, 'HH:mm');
+  const txs = db.docs.map((d) => d.doc).filter((d) => d.kind === 'tx');
+  const like = (d) => d.by === who && d.amt === p.amt && d.cur === p.cur && now - d.at < LATE;
+  const open = db.docs.map((d) => d.doc).filter((d) => d.kind === 'ask' && !d.deleted && !d.say && like(d));
+  if (!p.clear) {
+    // 보낸 곳과 제목은 사람이 읽는 말 그대로가 아니라 견줄 모양으로만 남긴다.
+    const from = plainName_(app + '|' + (q.title || '')).slice(0, 120), subj = plainName_(q.subtitle).slice(0, 120), say = said_(db, from, subj);
+    if (say === 'no') return skip('전에 아니라고 답함', true);
+    if (!say) {
+      if (open.length || txs.some((d) => d.via && like(d))) return skip('중복');
+      save_(db, [{ id: 'q' + Utilities.getUuid(), kind: 'ask', updated: Date.now(), from, subj, app, text: text.slice(0, 300), amt: p.amt, cur: p.cur, type: p.type, shop: p.shop || app, by: who, date, time, at: now.getTime(), say: '' }]);
+      return { added: true, text: '확인 필요: ' + money_(p.amt, p.cur) };
+    }
+  }
+  // 한 결제가 "거래" 자동화, 지갑 알림, 은행 앱 알림, 이메일로 여러 번 들어오면 하나로 합친다.
+  // 15분 안이면 가게 이름을 못 읽어도 합치고, 그 뒤 하루까지는 가게가 같고 그 앱에서 아직 안 온 결제만 합친다.
+  // 메일은 한 앱에 가게 영수증과 결제사 메일이 함께 오니 보낸 사람까지 보고 가른다.
+  const mail = via === 'alert' && !!q.subtitle && /mail|메일|outlook|spark/i.test(app), ch = mail ? plainName_(app + '|' + (q.title || '')).slice(0, 60) : app;
+  const twice = (d) => mail && d.src === app && d.via === via; // 같은 메일 앱에서 온 것은 가게도 같아야 합친다
+  const other = (d) => d.via !== via || d.src !== app || (mail && got_(d.id).length > 0 && !got_(d.id).includes(ch));
+  const same = txs.filter((d) => d.via && d.type === p.type && like(d)).sort((x, y) => x.at - y.at);
+  const twin = same.find((d) => (other(d) ? now - d.at < 15 * 60000 && !got_(d.id).includes(ch) && (!twice(d) || sameShop_(d.raw || d.memo, p.shop)) : now - d.at < 60000 && d.raw === p.shop)) ||
+    (via === 'alert' && p.real && same.find((d) => other(d) && !got_(d.id).includes(ch) && sameShop_(d.raw || d.memo, p.shop)));
+  if (twin) {
+    if (other(twin)) got_(twin.id, ch);
+    if (twin.pend && !twin.deleted && !twin.raw && p.shop) save_(db, [Object.assign({}, twin, { raw: p.shop, memo: p.shop, updated: Date.now() }, guess_(txs, p.shop, p.type))]);
+    return { added: false, text: '중복' };
+  }
+  const rate = rate_(p.cur, main, date);
+  const doc = Object.assign({
+    id: 'n' + Utilities.getUuid(), kind: 'tx', updated: Date.now(), date, time, type: p.type, amt: p.amt, cur: p.cur, cents: rate ? Math.max(1, Math.round(p.amt * rate)) : 0, base: rate ? main : '',
+    memo: p.shop || app, raw: p.shop, by: who, pend: true, src: app, via, at: now.getTime(), cat: '', who: duo_(txs) ? 'both' : 'a',
+  }, guess_(txs, p.shop, p.type));
+  if (mail) got_(doc.id, ch);
+  // 먼저 온 애매한 글이 이 결제 이야기였으면 묻던 것을 거둔다.
+  save_(db, [doc].concat(open.map((d) => Object.assign({}, d, { deleted: true, text: '', updated: Math.max(Date.now(), d.updated + 1) }))));
+  return { added: true, text: '추가: ' + doc.memo + ' ' + money_(doc.amt, doc.cur) };
+}
+
+/** 같은 가게를 전에 어떻게 정리했는지 먼저 보고, 없으면 낱말로 짐작한다. */
+function guess_(txs, shop, type) {
+  if (!shop) return {};
+  // 지점 번호만 다른 같은 가게(HANNAM #12, HANNAM #7)는 한 가게로 본다.
+  const norm = plainName_;
+  const past = txs.filter((d) => !d.deleted && !d.pend && d.type === type && d.raw && (d.raw === shop || (norm(shop) && norm(d.raw) === norm(shop)))).sort((x, y) => y.updated - x.updated)[0];
+  if (past) return { cat: past.cat, hint: past.cat, memo: past.memo, who: past.who };
+  const hit = Object.keys(HINTS).filter((k) => /^in/.test(k) === (type === 'in')).find((k) => HINTS[k].test(shop));
+  return hit ? { cat: hit, hint: hit } : {};
+}
+
+function log_(now, who, app, text, why) {
+  const ss = book_();
+  let sh = ss.getSheetByName(LOG);
+  if (!sh) {
+    sh = ss.insertSheet(LOG);
+    sh.getRange(1, 1, 1, 5).setValues([['시각', '누구 폰', '앱', '알림 내용', '넣지 않은 이유']]);
+    sh.hideSheet();
+  }
+  sh.appendRow([Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm'), USER[who], app, text_(text), why]);
+  if (sh.getLastRow() > 500) sh.deleteRows(2, 100);
+}
+
+/* ---------- 하루 정리 ---------- */
+
+function today_() {
+  const day = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  const db = load_(), v = view_(db), txs = v.txs.filter((t) => t.type === 'out');
+  const mine = txs.filter((t) => t.date === day && !t.dup), left = txs.filter((t) => t.pend).length + db.docs.filter((d) => d.doc.kind === 'ask' && !d.doc.deleted && !d.doc.say).length;
+  return {
+    text: mine.length || left
+      ? '오늘 ' + mine.length + '건, ' + money_(mine.reduce((s, t) => s + t.cents, 0), v.main) + (left ? ', 확인할 결제 ' + left + '건' : '')
+      : '오늘 쓴 돈 없음',
+  };
+}
+
+/* ---------- 백업 ---------- */
+// 달마다 한 번 시트 사본을 만들어 이 시트 옆의 '두부 백업' 폴더에 모은다. 파일을 폴더로 옮기는 데 드라이브 권한이 필요하다.
+const BACKUP_DIR = '두부 백업';
+
+/** 메뉴에서 누르는 새로고침. 백업 폴더도 이때 맞춰 둔다. */
+function refresh() { renderNow(); tidyBackups_(); }
+
+/** 백업 폴더. 시트를 다른 폴더로 옮겼으면 백업 폴더도 따라 옮긴다. */
+function backupDir_() {
+  const p = PropertiesService.getScriptProperties(), up = DriveApp.getFileById(p.getProperty('SHEET_ID')).getParents();
+  const home = up.hasNext() ? up.next() : DriveApp.getRootFolder();
+  let dir = null;
+  try { dir = p.getProperty('BACKUP_DIR') && DriveApp.getFolderById(p.getProperty('BACKUP_DIR')); if (dir && dir.isTrashed()) dir = null; } catch (e) { console.error(e); }
+  if (!dir) { dir = home.createFolder(BACKUP_DIR); p.setProperty('BACKUP_DIR', dir.getId()); }
+  else if (!inside_(dir, home)) dir.moveTo(home);
+  return dir;
+}
+
+function inside_(item, folder) { const up = item.getParents(); while (up.hasNext()) if (up.next().getId() === folder.getId()) return true; return false; }
+
+/** 사본을 백업 폴더로 옮긴다. 옮기지 못해도 사본은 내 드라이브에 그대로 있고, 다음에 다시 옮긴다. */
+function tidyBackups_(extra) {
+  try {
+    const dir = backupDir_();
+    backups_().map((b) => (b.url.match(/[-\w]{25,}/) || [])[0]).concat(extra || []).filter(Boolean).forEach((id) => {
+      try { const f = DriveApp.getFileById(id); if (!f.isTrashed() && !inside_(f, dir)) f.moveTo(dir); } catch (e) { console.error(e); }
+    });
+  } catch (e) { console.error(e); }
+}
+
+function backups_() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('BACKUPS') || '[]'); }
+
+function backup_() {
+  const p = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), month = today.slice(0, 7);
+  if (!p.getProperty('BACKUP')) return p.setProperty('BACKUP', month); // 처음 쓰는 달에는 아직 남길 것이 없다
+  // 실패하면 다음 날 다시 한다. 5분마다 되풀이하면 만들다 만 파일이 쌓인다.
+  if (p.getProperty('BACKUP') === month || p.getProperty('BACKUP_TRY') === today) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    p.setProperty('BACKUP_TRY', today);
+    // 원본이 막 망가졌으면 폰들이 내역을 다시 올릴 때까지 하루 기다린다. 빈 사본은 남기지 않는다.
+    const db = load_();
+    if (!db.docs.some((d) => d.doc.kind === 'tx' && !d.doc.deleted) || Date.now() - Number(p.getProperty('EPOCH_AT')) < 20 * 3600000) return;
+    const out = makeBackup_('두부 백업 ' + today);
+    p.setProperty('BACKUPS', JSON.stringify(backups_().concat({ at: Date.now(), url: out.getUrl() }).slice(-24)));
+    p.setProperty('BACKUP', month);
+    tidyBackups_();
+  } finally { lock.releaseLock(); }
+}
+
+function makeBackup_(name) {
+  const ss = book_(), out = SpreadsheetApp.create(name), blank = out.getSheets()[0];
+  out.setSpreadsheetTimeZone(TZ);
+  TABS.concat(DATA).forEach((n) => { const sh = ss.getSheetByName(n); if (sh) sh.copyTo(out).setName(n); });
+  if (out.getSheets().length > 1) out.deleteSheet(blank);
+  if (out.getSheetByName(DATA) && out.getSheets().length > 1) out.getSheetByName(DATA).hideSheet();
+  return out;
+}
+
+/** 백업에 있던 내역을 그때 모습으로 되돌린다. 백업 뒤에 새로 적은 내역은 그대로 둔다. */
+function restore() {
+  const ui = SpreadsheetApp.getUi(), last = backups_().pop();
+  const asked = ui.prompt('백업에서 되살리기', '백업 시트의 주소' + (last ? '\n비워 두면 가장 최근 백업 (' + Utilities.formatDate(new Date(last.at), TZ, 'yyyy-MM-dd') + ')' : ''), ui.ButtonSet.OK_CANCEL);
+  if (asked.getSelectedButton() !== ui.Button.OK) return;
+  const id = (asked.getResponseText().trim() || (last ? last.url : '')).match(/[-\w]{25,}/);
+  let from = null;
+  try { from = id && SpreadsheetApp.openById(id[0]).getSheetByName(DATA); } catch (e) { console.error(e); }
+  const n = from ? from.getLastRow() - 1 : 0;
+  // 폰마다 다른 설정(set_)은 지금 것을 둔다.
+  const docs = (n > 0 ? from.getRange(2, 1, n, 4).getValues() : []).map(readRow_).filter(Boolean).map((d) => d.doc).filter((d) => !d.deleted && !/^set_/.test(d.id));
+  if (!docs.length) return ui.alert('백업을 읽지 못했어요. 주소를 확인해 주세요.');
+  const count = docs.filter((d) => d.kind === 'tx').length;
+  if (ui.alert('백업에서 되살리기', '내역 ' + count + '건을 백업 때 모습으로 되돌려요.\n백업 뒤에 새로 적은 내역은 그대로 있고, 지금 시트도 먼저 백업해 둬요.', ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) return ui.alert('지금은 바빠요. 잠시 뒤에 다시 해 주세요.');
+  let before;
+  try {
+    before = makeBackup_('두부 백업 되살리기 전 ' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'));
+    tidyBackups_([before.getId()]);
+    const db = load_();
+    // 그사이 꺼 둔 고정 지출은 다음에 올 달부터 다시 시작한다. 꺼 둔 동안의 달은 채우지 않는다.
+    const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    // 두 번 되살려도 시작하는 달이 앞으로 당겨지지 않게 늦은 쪽을 쓴다.
+    const again = (d) => {
+      const now = d.kind === 'rule' && db.byId[d.id] && db.byId[d.id].doc;
+      return now ? { from: [d.from, now.from, now.deleted ? nextMonth_(d.day, today) : ''].sort().pop() } : {};
+    };
+    save_(db, docs.map((d) => Object.assign({}, d, again(d), { updated: Math.max(Date.now(), db.byId[d.id] ? db.byId[d.id].updated + 1 : 0) })));
+    renderNow();
+  } finally { lock.releaseLock(); }
+  ui.alert(count + '건 되살림\n되살리기 전 모습: ' + before.getUrl());
+}
+
+/* ---------- 보기 좋은 시트 ---------- */
+// 탭은 요약, 전체 내역, 월별, 쓴 돈 카테고리, 번 돈 카테고리 순서다. 원본(_data)과 알림 기록은 숨겨 둔다.
+const LOOK = { head: '#8977AD', soft: '#F1EEF8', in: '#2F7D5B', wait: '#FFF6DB', gray: '#77737F' };
+
+function money_(c, cur) {
+  const sign = { CAD: '$', USD: 'US$', KRW: '₩', EUR: '€', GBP: '£', JPY: '¥' }[cur] || cur + ' ';
+  return sign + (c / 100).toFixed(/^(KRW|JPY|VND|IDR)$/.test(cur) ? 0 : 2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/** =, +, -, @ 로 시작하는 글이 수식으로 실행되지 않게 한다. */
+function text_(v) { return /^[=+\-@']/.test(v) ? "'" + v : v; }
+
+/** 처음에는 혼자 쓴다. 둘째 사람이 들어왔거나 둘의 내역이 있으면 사람별로도 나눈다. */
+function duo_(txs) { return !!PropertiesService.getScriptProperties().getProperty('JOINED_b') || txs.some((d) => !d.deleted && d.who !== 'a'); }
+
+/** 고정 지출은 실제 결제일이 밀리니 앞뒤 사흘까지 같은 결제로 의심한다. */
+function near_(a, b) { return a.date === b.date || (!a.rule !== !b.rule && Math.abs(Date.parse(a.date) - Date.parse(b.date)) <= 3 * 86400000); }
+
+/** 앱의 twin과 같은 규칙. 중복 의심은 앱에서 고를 때까지 나중 것을 합계에서 뺀다. */
+function twinOf_(t, all) {
+  const order = (d) => (d.time || '') + d.id, said = (a, b) => String(a.apart || '').split(',').includes(b.id);
+  return all.some((u) => u.id !== t.id && near_(u, t) && u.amt === t.amt && u.cur === t.cur && u.type === t.type && (!u.pend || order(u) < order(t)) && !said(t, u) && !said(u, t));
+}
+
+function view_(db) {
+  const docs = db.docs.map((d) => d.doc).filter((d) => !d.deleted);
+  const cfg = {}, cats = {};
+  DEFAULT_CATS.forEach((c) => { cats[c[0]] = c[1]; });
+  db.docs.forEach((d) => { if (d.doc.kind === 'cat') cats[d.id] = d.doc.name; });
+  docs.forEach((d) => { if (d.kind === 'cfg') cfg[d.id] = d.value; });
+  // 메인 단위로 아직 못 바꾼 내역은 합계에서 뺀다. 앱이 그날 환율을 받으면 저절로 들어간다.
+  const main = main_(db), txs = docs.filter((d) => d.kind === 'tx').map((d) => Object.assign({}, d, { cents: d.base === main ? d.cents : 0, wait: d.base !== main }))
+    .map((d, i, all) => (d.pend && twinOf_(d, all) ? Object.assign({}, d, { cents: 0, dup: true }) : d)).sort((a, b) => (a.date + a.time < b.date + b.time ? 1 : -1));
+  const names = { both: '함께', a: cfg.name_a || USER.a, b: cfg.name_b || USER.b };
+  return { main, txs, names, duo: duo_(txs), catName: (t) => cats[t.cat] || (t.type === 'in' ? '수입' : '미분류') };
+}
+
+function monthName_(m) { return m.slice(0, 4) + '년 ' + Number(m.slice(5)) + '월'; }
+
+function listRows_(v) {
+  const day = (d) => '일월화수목금토'[new Date(d + 'T12:00Z').getUTCDay()];
+  const cut = (r) => r.filter((x, i) => v.duo || i !== 5); // 혼자 쓸 때는 '누가'가 없다
+  return [['날짜', '요일', '구분', '카테고리', '내용', '누가', '금액', '낸 금액', '상태', '시간', '가게 원래 이름', '입력']].concat(v.txs.map((t) => [
+    t.date, day(t.date), t.type === 'in' ? '번 돈' : '쓴 돈', text_(v.catName(t)), text_(t.memo), text_(v.names[t.who]), t.wait || t.dup ? '' : t.cents / 100, t.cur === v.main ? '' : money_(t.amt, t.cur),
+    t.dup ? '중복 의심' : t.wait ? '환율 대기' : t.pend ? '확인 전' : '', t.time, text_(t.raw), t.src ? text_(t.src) : '직접',
+  ])).map(cut);
+}
+
+function monthSums_(v) {
+  const m = {};
+  v.txs.forEach((t) => {
+    const r = m[t.date.slice(0, 7)] = m[t.date.slice(0, 7)] || { in: 0, out: 0, both: 0, a: 0, b: 0 };
+    r[t.type] += t.cents;
+    if (t.type === 'out') r[t.who] += t.cents;
+  });
+  return m;
+}
+
+function monthRows_(v) {
+  const m = monthSums_(v), all = { in: 0, out: 0, both: 0, a: 0, b: 0 };
+  Object.keys(m).forEach((k) => Object.keys(all).forEach((x) => { all[x] += m[k][x]; }));
+  const cut = (r) => (v.duo ? r : r.slice(0, 4)), row = (name, s) => cut([name].concat([s.in, s.out, s.in - s.out, s.both, s.a, s.b].map((x) => x / 100)));
+  return [cut(['월', '번 돈', '쓴 돈', '남은 돈', '쓴 돈: 함께', '쓴 돈: ' + v.names.a, '쓴 돈: ' + v.names.b]), row('합계', all)]
+    .concat(Object.keys(m).sort().reverse().map((k) => row(monthName_(k), m[k])));
+}
+
+function catRows_(v, type) {
+  const months = [], names = [], sum = {};
+  v.txs.filter((t) => t.type === type).forEach((t) => {
+    const mo = t.date.slice(0, 7), c = v.catName(t);
+    if (!months.includes(mo)) months.push(mo);
+    if (!names.includes(c)) names.push(c);
+    sum[c + '|' + mo] = (sum[c + '|' + mo] || 0) + t.cents;
+  });
+  months.sort().reverse();
+  const total = (c) => months.reduce((s, mo) => s + (sum[c + '|' + mo] || 0), 0), whole = (mo) => names.reduce((s, c) => s + (sum[c + '|' + mo] || 0), 0);
+  names.sort((x, y) => total(y) - total(x));
+  return [['카테고리', '합계'].concat(months.map(monthName_)), ['합계', names.reduce((s, c) => s + total(c), 0) / 100].concat(months.map((mo) => whole(mo) / 100))]
+    .concat(names.map((c) => [text_(c), total(c) / 100].concat(months.map((mo) => (sum[c + '|' + mo] || 0) / 100))));
+}
+
+/** 요약 탭. 왼쪽은 이번 달, 오른쪽은 지난 열두 달이다. */
+function summary_(v, now) {
+  const m = monthSums_(v), s = m[now] || { in: 0, out: 0, both: 0, a: 0, b: 0 }, cats = {};
+  v.txs.filter((t) => t.type === 'out' && t.date.slice(0, 7) === now).forEach((t) => { cats[v.catName(t)] = (cats[v.catName(t)] || 0) + t.cents; });
+  const share = (x) => (s.out ? x / s.out : 0);
+  const left = [
+    [monthName_(now), '', ''], ['번 돈', s.in / 100, ''], ['쓴 돈', s.out / 100, ''], ['남은 돈', (s.in - s.out) / 100, ''], ['', '', ''],
+    ['누가 썼나', '', ''], ['함께', s.both / 100, share(s.both)], [text_(v.names.a), s.a / 100, share(s.a)], [text_(v.names.b), s.b / 100, share(s.b)], ['', '', ''],
+    ['어디에 썼나', '', ''],
+  ].filter((r, i) => v.duo || i < 5 || i > 9).concat(Object.keys(cats).sort((x, y) => cats[y] - cats[x]).map((c) => [text_(c), cats[c] / 100, share(cats[c])]));
+  const year = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(Date.UTC(Number(now.slice(0, 4)), Number(now.slice(5)) - 1 - i, 1)).toISOString().slice(0, 7), x = m[d] || { in: 0, out: 0 };
+    year.push([monthName_(d), x.in / 100, x.out / 100, (x.in - x.out) / 100]);
+  }
+  return { left, year: [['최근 12개월', '번 돈', '쓴 돈', '남은 돈']].concat(year) };
+}
+
+/** 메인 단위에 맞는 숫자 모양. 마이너스는 빨간색이다. */
+function format_(main) {
+  const n = '"' + money_(0, main).replace(/[\d.,]+$/, '') + '"#,##0' + (/^(KRW|JPY|VND|IDR)$/.test(main) ? '' : '.00');
+  return n + ';[Red]-' + n;
+}
+
+function tab_(ss, name, at, color) {
+  let sh = ss.getSheetByName(name);
+  if (!sh) { sh = ss.insertSheet(name, at); sh.setTabColor(color); warn_(sh, '수정은 앱에서'); }
+  if (sh.getFilter()) sh.getFilter().remove();
+  fit_(sh, 40, 12);
+  sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
+  sh.clear();
+  return sh;
+}
+
+/** 표 하나짜리 탭을 그린다. 첫 줄은 머리글이고, total이면 둘째 줄이 합계다. */
+function table_(ss, name, at, rows, o) {
+  const sh = tab_(ss, name, at, LOOK.head), w = rows[0].length, n = rows.length;
+  fit_(sh, n, w);
+  // 월과 이름이 날짜나 숫자로 바뀌지 않도록 글자로 둔다.
+  sh.getRange(1, 1, n, w).setNumberFormat('@').setVerticalAlignment('middle');
+  if (n > 1) sh.getRange(2, o.money, n - 1, o.moneyTo - o.money + 1).setNumberFormat(o.format).setHorizontalAlignment('right');
+  if (n > 1 && o.date) sh.getRange(2, 1, n - 1, 1).setNumberFormat('yyyy-mm-dd');
+  sh.getRange(1, 1, n, w).setValues(rows);
+  sh.getRange(1, 1, 1, w).setBackground(LOOK.head).setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+  if (o.total && n > 1) sh.getRange(2, 1, 1, w).setBackground(LOOK.soft).setFontWeight('bold');
+  sh.setFrozenRows(o.total ? 2 : 1);
+  if (o.pin) sh.setFrozenColumns(1);
+  o.widths.forEach((x, i) => { if (i < w) sh.setColumnWidth(i + 1, x); });
+  if (w > o.widths.length) sh.setColumnWidths(o.widths.length + 1, w - o.widths.length, 105);
+  return sh;
+}
+
+function renderNow() {
+  PropertiesService.getScriptProperties().deleteProperty('DIRTY');
+  const ss = book_(), v = view_(load_()), format = format_(v.main), now = Utilities.formatDate(new Date(), TZ, 'yyyy-MM');
+
+  const s = summary_(v, now), top = tab_(ss, '요약', 0, LOOK.in), n = s.left.length, y = s.year.length;
+  fit_(top, n + 4, 8);
+  top.setHiddenGridlines(true);
+  top.getRange(1, 1).setValue('두부 가계부').setFontSize(18).setFontWeight('bold');
+  top.getRange(2, 1).setValue('자동 정리, 수정은 앱에서, 단위 ' + v.main).setFontColor(LOOK.gray);
+  top.getRange(4, 1, n, 1).setNumberFormat('@');
+  top.getRange(4, 2, n, 1).setNumberFormat(format);
+  top.getRange(4, 3, n, 1).setNumberFormat('0%').setFontColor(LOOK.gray);
+  top.getRange(4, 1, n, 3).setValues(s.left);
+  (v.duo ? [4, 9, 14] : [4, 9]).forEach((r) => top.getRange(r, 1, 1, 3).setBackground(LOOK.head).setFontColor('#FFFFFF').setFontWeight('bold'));
+  top.getRange(5, 2, 3, 1).setFontSize(13).setFontWeight('bold');
+  top.getRange(5, 2).setFontColor(LOOK.in);
+  top.getRange(4, 5, y, 1).setNumberFormat('@');
+  top.getRange(5, 6, y - 1, 3).setNumberFormat(format);
+  top.getRange(4, 5, y, 4).setValues(s.year);
+  top.getRange(4, 5, 1, 4).setBackground(LOOK.head).setFontColor('#FFFFFF').setFontWeight('bold');
+  top.getRange(4, 6, 1, 3).setHorizontalAlignment('right');
+  [170, 125, 60, 30, 125, 115, 115, 115].forEach((w, i) => top.setColumnWidth(i + 1, w));
+  if (!top.getCharts().length) {
+    top.insertChart(top.newChart().asColumnChart().addRange(top.getRange(4, 5, y, 3)).setNumHeaders(1).setTitle('번 돈과 쓴 돈').setColors([LOOK.in, LOOK.head])
+      .setPosition(18, 5, 0, 0).setOption('width', 470).setOption('height', 260).build());
+  }
+
+  const rows = listRows_(v), m = rows[0].indexOf('금액') + 1;
+  const list = table_(ss, '전체 내역', 1, rows, { money: m, moneyTo: m, format, date: true, widths: [95, 45, 60, 110, 220].concat(v.duo ? [80] : [], [110, 110, 80, 60, 200, 90]) });
+  if (v.txs.length) {
+    list.getRange(2, m, v.txs.length, 1).setFontColors(v.txs.map((t) => [t.type === 'in' ? LOOK.in : '#000000']));
+    list.getRange(2, 1, v.txs.length, rows[0].length).setBackgrounds(v.txs.map((t) => rows[0].map(() => (t.wait || t.pend ? LOOK.wait : '#FFFFFF'))));
+    list.getRange(2, m + 1, v.txs.length, 1).setHorizontalAlignment('right');
+    list.getRange(2, m + 3, v.txs.length, 3).setFontColor(LOOK.gray);
+    list.getRange(1, 1, rows.length, rows[0].length).createFilter();
+  }
+  phones_(ss, { a: v.names.a, b: v.duo ? v.names.b : '사용자 추가' });
+  const months = monthRows_(v), out = catRows_(v, 'out'), inc = catRows_(v, 'in');
+  table_(ss, '월별', 2, months, { money: 2, moneyTo: months[0].length, format, total: true, pin: true, widths: [110, 115, 115, 115, 125, 125, 125] });
+  table_(ss, '쓴 돈 카테고리', 3, out, { money: 2, moneyTo: out[0].length, format, total: true, pin: true, widths: [130, 115] });
+  table_(ss, '번 돈 카테고리', 4, inc, { money: 2, moneyTo: inc[0].length, format, total: true, pin: true, widths: [130, 115] });
+}
+
+function renderIfChanged() {
+  clearShown_();
+  newDay_();
+  refresh_();
+  backup_();
+}
+
+function refresh_() {
+  const ss = book_();
+  if (!PropertiesService.getScriptProperties().getProperty('DIRTY') && TABS.concat(PHONES, DATA).every((n) => ss.getSheetByName(n))) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try { renderNow(); } finally { lock.releaseLock(); }
+}

@@ -1,0 +1,4 @@
+sheet=https://docs.google.com/spreadsheets/d/1oX-PaIHQDZ6_OwRBvk01YZzVBARsy624XGBaoriDDX4/copy
+pay=https://www.icloud.com/shortcuts/0bfe7def6ac2489dbc3bb9a1636422c1
+alert=https://www.icloud.com/shortcuts/f500764766a94178bd66cf263dc467fe
+daily=https://www.icloud.com/shortcuts/caa10ab1ea8145c8bf1a7da1cbaa01f8

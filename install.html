@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ko" data-phone="iphone">
+<head>
+<meta charset="utf-8">
+<title>두부 설치</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="두부 가계부 설치 안내">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<link rel="icon" href="icon-192.png">
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#fff, #17151b); --ink: light-dark(#1f1b29, #f1eef6); --soft: light-dark(#676270, #aaa4b5); --line: light-dark(#e6e3ec, #35313e); --tint: light-dark(#f4f1fa, #252130); --main: light-dark(#6f5f96, #b3a3da); --on: light-dark(#fff, #1c1726); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', sans-serif; word-break: keep-all; overflow-wrap: break-word; -webkit-text-size-adjust: 100%; }
+main { max-width: 640px; margin: 0 auto; padding: 28px 20px 64px; }
+header { margin-bottom: 18px; display: flex; align-items: center; gap: 14px; }
+header img { width: 56px; height: 56px; border-radius: 13px; }
+h1 { flex: 1; margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -.02em; }
+h2 { margin: 40px 0 0; font-size: 21px; }
+h3 { margin: 0; font-size: 19px; line-height: 1.35; }
+p { margin: 8px 0; }
+.soft { color: var(--soft); font-size: 15px; }
+.lang { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; }
+.step { display: grid; grid-template-columns: 34px 1fr; gap: 0 14px; padding: 24px 0; border-bottom: 1px solid var(--line); }
+.step > b { width: 34px; height: 34px; border-radius: 50%; background: var(--tint); display: grid; place-items: center; }
+.step ol { margin: 10px 0 0; padding: 0 0 0 20px; }
+.step li { margin: 9px 0; }
+.btn { display: flex; align-items: center; justify-content: center; min-height: 54px; margin: 14px 0 6px; padding: 12px 18px; border: 0; border-radius: 16px; background: var(--main); color: var(--on); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; width: 100%; }
+.btn.line { background: none; color: inherit; border: 1px solid var(--line); }
+kbd { display: inline-block; font: inherit; font-weight: 600; background: var(--tint); border-radius: 7px; padding: 2px 8px; }
+.note { margin: 20px 0 0; padding: 14px 16px; border-radius: 16px; background: var(--tint); }
+.note p { margin: 0; }
+.qr { width: 260px; margin: 18px auto 6px; padding: 14px; background: #fff; border-radius: 18px; border: 1px solid var(--line); }
+.qr.small { width: 168px; padding: 8px; }
+.qr svg { display: block; width: 100%; height: auto; }
+.mid { text-align: center; }
+.seg { display: flex; gap: 4px; margin: 14px 0 0; padding: 4px; border-radius: 16px; background: var(--tint); }
+.seg button { flex: 1; min-height: 46px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.seg [aria-pressed=true] { background: var(--bg); box-shadow: 0 1px 4px rgb(0 0 0 / .14); }
+details { border-bottom: 1px solid var(--line); padding: 14px 0; }
+summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+[hidden] { display: none !important; }
+html[lang=ko] .en, html[lang=en] .ko, html[data-phone=iphone] .android, html[data-phone=android] .iphone { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <img src="icon-192.png" alt="">
+  <h1><span class="ko">두부 설치</span><span class="en">Install Dubu</span></h1>
+  <button class="lang" id="lang"><span class="ko" lang="en">English</span><span class="en" lang="ko">한국어</span></button>
+</header>
+
+<section id="phone" hidden>
+  <div id="scan" class="mid">
+    <h2><span class="ko">폰 카메라로 찍으세요</span><span class="en">Scan with your phone camera</span></h2>
+    <p class="ko">안드로이드 폰은 먼저 아래 5번에서 <a href="" id="first">두부 앱을 받으세요</a>.</p>
+    <p class="en">On Android, <a href="" id="first-en">get the Dubu app</a> in step 5 first.</p>
+    <div id="qr" class="qr"></div>
+    <p class="soft"><span class="ko">15분 동안 쓸 수 있어요. 지나면 앞 화면을 새로고침하세요. 이 QR은 다른 사람에게 보내지 마세요.</span><span class="en">Works for 15 minutes. After that, reload the previous page. Don’t share this QR.</span></p>
+  </div>
+  <a class="btn" id="open" hidden><span class="ko">두부 열기</span><span class="en">Open Dubu</span></a>
+</section>
+
+<section id="computer">
+  <p class="ko">구글 계정, 컴퓨터, 폰이 있으면 돼요. 아이폰은 iOS 27이어야 해요. 무료예요.</p>
+  <p class="en">You need a Google account, a computer and a phone. An iPhone needs iOS 27. It’s free.</p>
+  <p class="soft ko">쓴 내역은 내 구글 드라이브에만 저장돼요. 앱을 만든 사람도 볼 수 없어요.</p>
+  <p class="soft en">Your entries are saved only in your own Google Drive. The person who made the app can’t see them.</p>
+
+  <div class="note" id="onphone" hidden>
+    <p><span class="ko">1~4번은 컴퓨터에서 해요. 이 페이지를 컴퓨터로 보내세요.</span><span class="en">Do steps 1–4 on a computer. Send this page to it.</span></p>
+    <button class="btn" id="send"><span class="ko">링크 보내기</span><span class="en">Send the link</span></button>
+  </div>
+
+  <h2><span class="ko">컴퓨터에서</span><span class="en">On the computer</span></h2>
+  <div class="step"><b>1</b><div>
+    <h3><span class="ko">시트 복사</span><span class="en">Copy the sheet</span></h3>
+    <a class="btn" id="copy" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1oX-PaIHQDZ6_OwRBvk01YZzVBARsy624XGBaoriDDX4/copy"><span class="ko">시트 복사하기</span><span class="en">Copy the sheet</span></a>
+    <p class="ko">구글 로그인이 나오면 로그인하고, <kbd>사본 만들기 (Make a copy)</kbd>를 누르세요.</p>
+    <p class="en">Sign in to Google if asked, then click <kbd>Make a copy</kbd>.</p>
+  </div></div>
+
+  <div class="step"><b>2</b><div>
+    <h3><span class="ko">배포</span><span class="en">Deploy</span></h3>
+    <ol class="ko">
+      <li>복사된 시트 위쪽 메뉴에서 <kbd>확장 프로그램 (Extensions)</kbd> → <kbd>Apps Script</kbd></li>
+      <li>새로 열린 탭 오른쪽 위에서 <kbd>배포 (Deploy)</kbd> → <kbd>새 배포 (New deployment)</kbd></li>
+      <li>아무것도 바꾸지 말고 <kbd>배포 (Deploy)</kbd></li>
+    </ol>
+    <ol class="en">
+      <li>In your copied sheet’s top menu: <kbd>Extensions</kbd> → <kbd>Apps Script</kbd></li>
+      <li>In the new tab, top right: <kbd>Deploy</kbd> → <kbd>New deployment</kbd></li>
+      <li>Change nothing and click <kbd>Deploy</kbd></li>
+    </ol>
+  </div></div>
+
+  <div class="step"><b>3</b><div>
+    <h3><span class="ko">구글 권한 허용</span><span class="en">Allow access</span></h3>
+    <ol class="ko">
+      <li><kbd>액세스 승인 (Authorize access)</kbd>을 누르고 내 계정 고르기</li>
+      <li>경고가 나오면 <kbd>고급 (Advanced)</kbd> → <kbd>두부(으)로 이동 (Go to 두부)</kbd></li>
+      <li>체크 칸이 있으면 모두 체크하고 <kbd>계속 (Continue)</kbd> 또는 <kbd>허용 (Allow)</kbd></li>
+    </ol>
+    <ol class="en">
+      <li>Click <kbd>Authorize access</kbd> and choose your account</li>
+      <li>If a warning appears: <kbd>Advanced</kbd> → <kbd>Go to 두부</kbd></li>
+      <li>Tick every box if there are any, then <kbd>Continue</kbd> or <kbd>Allow</kbd></li>
+    </ol>
+    <p class="soft ko">구글이 검토하지 않은 개인 코드라서 경고가 나와요. 내 계정에 복사된 코드가 내 시트에 쓰고 백업을 만들려고 드라이브 권한을 물어요.</p>
+    <p class="soft en">The warning appears because Google hasn’t reviewed this personal code. The copy in your account asks for Drive access to write to your sheet and make backups.</p>
+  </div></div>
+
+  <div class="step"><b>4</b><div>
+    <h3><span class="ko">나온 주소 열기</span><span class="en">Open the address</span></h3>
+    <p class="ko">마지막 화면의 <kbd>웹 앱 (Web app)</kbd> 아래 주소를 누르고, 열린 화면에서 <kbd>폰 연결하기</kbd>를 누르세요. QR이 나와요.</p>
+    <p class="en">On the last screen, click the address under <kbd>Web app</kbd>, then <kbd>Connect my phone</kbd>. A QR code appears.</p>
+  </div></div>
+</section>
+
+<h2><span class="ko">폰에서</span><span class="en">On the phone</span></h2>
+<div class="seg" role="group" aria-label="Phone"><button data-phone="iphone" aria-pressed="true"><span class="ko">아이폰</span><span class="en">iPhone</span></button><button data-phone="android" aria-pressed="false"><span class="ko">안드로이드</span><span class="en">Android</span></button></div>
+<div class="iphone">
+<div class="step"><b>5</b><div>
+  <h3><span class="ko">홈 화면에 추가</span><span class="en">Add to Home Screen</span></h3>
+  <ol class="ko">
+    <li>카메라로 QR을 찍어 사파리로 열기</li>
+    <li><kbd>초대 복사</kbd> 누르기</li>
+    <li>사파리의 공유 버튼 → <kbd>홈 화면에 추가 (Add to Home Screen)</kbd></li>
+  </ol>
+  <ol class="en">
+    <li>Scan the QR with the camera and open it in Safari</li>
+    <li>Tap <kbd>Copy invite</kbd></li>
+    <li>Safari’s share button → <kbd>Add to Home Screen</kbd></li>
+  </ol>
+</div></div>
+<div class="step"><b>6</b><div>
+  <h3><span class="ko">연결</span><span class="en">Connect</span></h3>
+  <p class="ko">홈 화면에 생긴 두부를 열고 <kbd>연결</kbd>을 누르세요. 초대 단어 칸이 비어 있으면 붙여 넣고 누르세요.</p>
+  <p class="en">Open Dubu from the Home Screen and tap <kbd>Connect</kbd>. If the invite box is empty, paste first.</p>
+</div></div>
+<div class="step"><b>7</b><div>
+  <h3><span class="ko">결제 자동 입력</span><span class="en">Automatic entries</span></h3>
+  <p class="ko">두부의 처음 설정에서 4번과 5번을 열어요. 단축어 세 개를 같은 방법으로 받아요.</p>
+  <p class="en">In Dubu’s Setup, open steps 4 and 5. Add the three shortcuts the same way.</p>
+  <ol class="ko">
+    <li><kbd>주소 복사</kbd></li>
+    <li><kbd>단축어 받기</kbd>를 누르고, 물으면 붙여넣기</li>
+    <li>받은 단축어를 열어 자동화 (Automation) 켜기</li>
+  </ol>
+  <ol class="en">
+    <li><kbd>Copy address</kbd></li>
+    <li>Tap <kbd>Get shortcut</kbd> and paste when asked</li>
+    <li>Open the shortcut and turn Automation on</li>
+  </ol>
+  <p class="soft ko">복사한 주소는 비밀번호와 같아요. 다른 사람에게 보내지 마세요.</p>
+  <p class="soft en">Treat the copied address like a password. Don’t share it.</p>
+</div></div>
+</div>
+<div class="android">
+<div class="step"><b>5</b><div>
+  <h3><span class="ko">두부 앱 받기</span><span class="en">Get the Dubu app</span></h3>
+  <a class="btn" id="apk" href="dubu.apk"><span class="ko">두부 앱 받기</span><span class="en">Download Dubu</span></a>
+  <div class="mid" id="apkscan">
+    <p class="ko">폰 카메라로 찍어도 돼요.</p>
+    <p class="en">Or scan this with your phone.</p>
+    <div class="qr small" id="apkqr"></div>
+  </div>
+  <ol class="ko">
+    <li>폰에서 받은 파일을 열고 <kbd>설치 (Install)</kbd></li>
+    <li>막히면 <kbd>설정 (Settings)</kbd> → <kbd>이 출처 허용 (Allow from this source)</kbd>을 켜고 뒤로 가기</li>
+  </ol>
+  <ol class="en">
+    <li>Open the downloaded file on your phone and tap <kbd>Install</kbd></li>
+    <li>If it’s blocked: <kbd>Settings</kbd> → turn on <kbd>Allow from this source</kbd>, then go back</li>
+  </ol>
+  <p class="soft ko">플레이 스토어에 없는 앱이라서 폰이 한 번 더 물어요. 안드로이드 8 이상에서 돼요.</p>
+  <p class="soft en">Your phone asks again because the app isn’t in the Play Store. Works on Android 8 or later.</p>
+</div></div>
+<div class="step"><b>6</b><div>
+  <h3><span class="ko">연결</span><span class="en">Connect</span></h3>
+  <p class="ko">4번에서 나온 QR을 폰 카메라로 찍으세요. 두부가 열리면 <kbd>연결</kbd>을 누르세요.</p>
+  <p class="en">Scan the QR from step 4 with your phone camera. When Dubu opens, tap <kbd>Connect</kbd>.</p>
+  <p class="soft ko">크롬으로 열리면 <kbd>초대 복사</kbd>를 누르고, 두부 앱의 초대 단어 칸에 붙여 넣으세요.</p>
+  <p class="soft en">If it opens in Chrome, tap <kbd>Copy invite</kbd> and paste it into the invite box in the Dubu app.</p>
+</div></div>
+<div class="step"><b>7</b><div>
+  <h3><span class="ko">결제 자동 입력</span><span class="en">Automatic entries</span></h3>
+  <ol class="ko">
+    <li>이어서 나오는 알림 연결 화면에서 <kbd>허용</kbd>을 누르고 두부 켜기</li>
+    <li>하루 정리 켜기</li>
+  </ol>
+  <ol class="en">
+    <li>On the notification screen that follows, tap <kbd>Allow</kbd> and turn Dubu on</li>
+    <li>Turn on the daily summary</li>
+  </ol>
+  <p class="soft ko">두부는 돈이 적힌 알림만 골라 내 구글 시트로 보내요. 인증번호는 보내지 않아요.</p>
+  <p class="soft en">Dubu sends only notifications with an amount, and only to your own Google Sheet. It skips verification codes.</p>
+</div></div>
+</div>
+
+<h2><span class="ko">막힐 때</span><span class="en">If you’re stuck</span></h2>
+<details><summary><span class="ko">‘폰 연결하기’가 안 나와요</span><span class="en">“Connect my phone” doesn’t appear</span></summary>
+  <p class="ko">주소창의 주소를 복사하세요. 시트를 새로고침하고 메뉴 <kbd>두부</kbd> → <kbd>시작하기</kbd>에 붙여 넣으면 초대 글이 나와요. 그 글을 폰으로 보내 두부의 초대 단어 칸에 붙여 넣으세요. 두부는 <a href="./">여기</a>서 열어요.</p>
+  <p class="en">Copy the address of that page. Reload the sheet, open the menu <kbd>두부</kbd> → <kbd>시작하기</kbd> and paste it. Send the invite it shows to your phone and paste it into Dubu’s invite box. Open Dubu <a href="./">here</a>.</p>
+</details>
+<details><summary><span class="ko">초대 단어가 틀렸다고 나와요</span><span class="en">It says the invite words are wrong</span></summary>
+  <p class="ko">15분이 지났을 수 있어요. 4번의 주소를 다시 열면 새 QR이 나와요.</p>
+  <p class="en">15 minutes may have passed. Open the address from step 4 again for a new QR.</p>
+</details>
+<details class="android"><summary><span class="ko">알림 스위치가 회색이에요</span><span class="en">The notification switch is grey</span></summary>
+  <p class="ko">폰 설정의 앱 → 두부에서 오른쪽 위 <kbd>⋮</kbd> → <kbd>제한된 설정 허용 (Allow restricted settings)</kbd>을 누르고 다시 켜세요.</p>
+  <p class="en">In your phone’s settings, open Apps → Dubu, tap <kbd>⋮</kbd> → <kbd>Allow restricted settings</kbd>, then try again.</p>
+</details>
+<details class="android"><summary><span class="ko">앱이 설치되지 않거나 안 열려요</span><span class="en">The app won’t install or open</span></summary>
+  <p class="ko">앱 없이 크롬에서도 쓸 수 있어요. 4번 QR을 크롬으로 열어 <kbd>연결</kbd>을 누르고, 메뉴 <kbd>⋮</kbd> → <kbd>홈 화면에 추가 (Add to Home screen)</kbd>를 누르세요. 결제는 직접 적어야 해요.</p>
+  <p class="en">You can use Dubu in Chrome instead. Open the QR from step 4 in Chrome, tap <kbd>Connect</kbd>, then <kbd>⋮</kbd> → <kbd>Add to Home screen</kbd>. You’ll add payments yourself.</p>
+</details>
+<details><summary><span class="ko">둘이 같이 쓰고 싶어요</span><span class="en">I want to share it with a partner</span></summary>
+  <p class="ko">한 사람만 설치하면 돼요. 두부의 처음 설정에서 ‘사용자 추가’로 초대를 보내면, 상대는 자기 폰에서 5번부터 따라 해요.</p>
+  <p class="en">Only one person sets up the sheet. Send an invite with “Add person” in Dubu’s Setup, and your partner starts from step 5.</p>
+</details>
+</main>
+<script src="qr.js"></script>
+<script src="install.js"></script>
+</body>
+</html>
