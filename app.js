@@ -357,7 +357,7 @@ const iconOf = (k) => {
 const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[iconOf(k)]}</svg>`;
 
 /* ---------- 화면 ---------- */
-const ui = { colors: false, dir: 'out', catdir: 'out', naming: '', picked: '', askAddr: false, step: '', auto: false, sub: '', room: 0, how: 'tap', tab: 'home', month: today().slice(0, 7), day: today(), find: '', scope: 'all', kind: 'any', who: 'all', span: 'month', open: null, list: false, pie: false };
+const ui = { colors: false, dir: 'out', catdir: 'out', naming: '', picked: '', askAddr: false, step: '', auto: false, sub: '', room: 0, how: 'tap', tab: 'home', month: today().slice(0, 7), day: today(), find: '', scope: 'month', kind: 'any', by: 'all', who: 'all', span: 'month', open: null, list: false, pie: false };
 
 /** 두 사람을 두 동그라미로 나타낸다. 함께 쓴 돈은 겹친 동그라미, 따로 쓴 돈은 그 사람 색 하나다. */
 const side = (w) => (w === 'both' ? w : w === me() ? 'a' : 'b'); // 내 색은 늘 고른 색, 배우자는 짝이 되는 색
@@ -378,8 +378,8 @@ const stepper = (year) => `<div class="step" style="margin-top:18px"><button dat
 function finds() {
   const plain = (v) => v.toLowerCase().replace(/[,$₩]/g, ''), words = plain(ui.find).trim().split(/\s+/);
   const at = { month: ui.month, year: ui.month.slice(0, 4), all: '' }[ui.scope];
-  const hits = txs().filter((t) => { if (!t.date.startsWith(at) || (ui.kind !== 'any' && t.type !== ui.kind)) return false; const text = plain([t.type === 'in' ? T`번 돈` : T`쓴 돈`, t.memo, t.raw, catName(t), whoName(t.who), t.date, (t.cents / 100).toFixed(2), t.amt / 100, t.cur].join(' ')); return words.every((w) => text.includes(w)); }).sort(newest);
-  return `${seg('scope', ui.scope, [['month', T`한 달`], ['year', T`일 년`], ['all', T`전체`]])}${seg('kind', ui.kind, [['any', T`전체`], ['out', T`쓴 돈`], ['in', T`번 돈`]])}${at ? stepper(ui.scope === 'year') : ''}${found(hits)}`;
+  const hits = txs().filter((t) => { if (!t.date.startsWith(at) || (ui.kind !== 'any' && t.type !== ui.kind) || (duo() && ui.by !== 'all' && t.who !== ui.by)) return false; const text = plain([t.type === 'in' ? T`번 돈` : T`쓴 돈`, t.memo, t.raw, catName(t), whoName(t.who), t.date, (t.cents / 100).toFixed(2), t.amt / 100, t.cur].join(' ')); return words.every((w) => text.includes(w)); }).sort(newest);
+  return `<div class="filters">${seg('scope', ui.scope, [['all', T`전체`], ['year', T`일 년`], ['month', T`한 달`]])}${seg('kind', ui.kind, [['any', T`전체`], ['out', T`쓴 돈`], ['in', T`번 돈`]])}${duo() ? seg('by', ui.by, [['all', T`전체`], ...['a', 'b'].map((w) => [w, whoName(w)])]) : ''}${at ? stepper(ui.scope === 'year') : ''}</div>${found(hits)}`;
 }
 const spend = (list) => { const s = {}; list.forEach((t) => { (s[t.date] = s[t.date] || { in: 0, out: 0 })[t.type] += worth(t); }); return s; };
 const dayCell = (date, s = { in: 0, out: 0 }) => `<button data-act="day" data-v="${date}" aria-pressed="${date === ui.day}" class="${new Date(date + 'T12:00').getDay() ? '' : 'sun'} ${date === today() ? 'now' : ''}" aria-label="${esc(dayName(date))}"><b>${Number(date.slice(8))}</b>${s.out ? `<small class="num">${brief(s.out)}</small>` : ''}${s.in ? `<small class="num in">+${brief(s.in)}</small>` : ''}</button>`;
@@ -435,7 +435,7 @@ const VIEWS = {
   },
 
   stats() {
-    const top = `<div class="page"><h1 class="sr">${H`통계`}</h1><input id="find" class="field" type="search" placeholder="${H`검색`}" aria-label="${H`내역 검색`}" value="${esc(ui.find)}"><div id="found">`;
+    const top = `<div class="page"><h1 class="sr">${H`통계`}</h1><div class="findbar"><input id="find" class="field" type="search" placeholder="${H`검색`}" aria-label="${H`내역 검색`}" value="${esc(ui.find)}"></div><div id="found">`;
     if (ui.find.trim()) return `${top}${finds()}</div></div>`;
     const year = ui.span === 'year', at = year ? ui.month.slice(0, 4) : ui.month;
     const prev = year ? String(at - 1) : addMonths(at, -1);
@@ -835,7 +835,7 @@ function langForm() {
 
 /* ---------- 누르기 ---------- */
 const ACT = {
-  tab(v) { ui.tab = v; ui.sub = ui.find = ''; ui.room = 0; $('#toast').hidden = true; $('#view').scrollTop = 0; draw(true); $('#view').scrollTop = 0; },
+  tab(v) { ui.tab = v; ui.sub = ui.find = ''; ui.scope = 'month'; ui.kind = 'any'; ui.by = 'all'; ui.room = 0; $('#toast').hidden = true; $('#view').scrollTop = 0; draw(true); $('#view').scrollTop = 0; },
   month(v) { ui.picked = ''; ui.room = 0; ui.month = Number(v) ? addMonths(ui.month, Number(v)) : today().slice(0, 7); ui.day = ui.month === today().slice(0, 7) ? today() : ui.month + '-01'; draw(true); },
   list(v) { ui.list = !!v; draw(true); },
   chart(v) { ui.pie = !!v; draw(true); },
@@ -884,8 +884,9 @@ const ACT = {
   catdir(v) { ui.catdir = v; draw(true); },
   curdel(v) { setCurs(main(), curs().filter((c) => c !== v)); },
   span(v) { ui.span = v; draw(true); },
-  scope(v) { ui.scope = v; draw(true); },
-  kind(v) { ui.kind = v; draw(true); },
+  scope(v) { ui.scope = v; $('#view').scrollTop = 0; draw(true); },
+  kind(v) { ui.kind = v; $('#view').scrollTop = 0; draw(true); },
+  by(v) { ui.by = v; $('#view').scrollTop = 0; draw(true); },
   filter(v) { ui.who = v; draw(true); },
   open(v) { ui.open = ui.open === v ? null : v; draw(true); },
   sync() { sync(); },

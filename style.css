@@ -66,6 +66,14 @@ svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; s
 .cal [aria-pressed=true] { background: var(--main); box-shadow: none; }
 .cal [aria-pressed=true] * { color: var(--on-main); }
 #found > .seg, #found > .pair { margin-top: 12px; }
+/* 찾는 동안에는 찾는 칸과 고르는 칸이 위에 남는다. */
+.findbar { margin: 0 -20px; padding: 0 20px; background: var(--bg); }
+.page:has(.filters) .findbar { position: sticky; top: 0; z-index: 3; margin-top: -10px; padding-top: 10px; }
+.filters { position: sticky; top: 58px; z-index: 2; margin: 0 -20px; padding: 8px 20px 6px; background: var(--bg); }
+.filters .seg { margin-top: 0; }
+.filters .seg + .seg { margin-top: 6px; }
+.filters .seg button { min-height: 38px; }
+.filters .step { margin-top: 4px !important; }
 .list { box-sizing: border-box; padding: 12px 20px 40px; }
 .item { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 0; text-align: left; }
 .item strong { display: block; font-weight: 500; }

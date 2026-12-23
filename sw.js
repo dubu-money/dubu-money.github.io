@@ -1,6 +1,6 @@
 // 앱 파일을 폰에 담아 두어 인터넷 없이도 열리게 한다. 내역 데이터는 여기서 다루지 않는다.
 // 앱을 고칠 때마다 이 번호를 올린다. 번호가 바뀌면 폰이 새 파일을 통째로 받아 두고 다음에 열 때 쓴다.
-const CACHE = 'budget-33';
+const CACHE = 'budget-34';
 const FILES = ['./', 'index.html', 'style.css', 'theme.js', 'lang.js', 'icons.js', 'money.js', 'import.js', 'lock.js', 'app.js', 'server.txt', 'links.txt', 'server-code.txt', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
