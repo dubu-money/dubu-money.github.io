@@ -96,6 +96,8 @@ const LANGS = {
       "알림: 지갑, 은행, 메일, 메시지": "Notification: Wallet, bank, mail, Messages",
       "부제목": "Subtitle",
       "결제?": "Payment?",
+      "이름?": "Name?",
+      "전에 쓴 이름": "Names used before",
       "아님": "No",
       "맞음": "Yes",
       "제외됨": "Skipped",

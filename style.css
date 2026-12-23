@@ -98,6 +98,10 @@ label.top { display: block; margin-top: 14px; margin-bottom: 4px; font-size: 14p
 .chips { position: relative; display: flex; gap: 7px; margin: 14px -20px 0; padding: 0 20px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .chips::-webkit-scrollbar, #view::-webkit-scrollbar { display: none; }
 .chips > * { flex: none; }
+.chips[hidden] { display: none; }
+.names { margin-top: 8px; }
+.names button { padding: 0 15px; }
+.card .row .noname { padding: 4px 0; color: var(--soft, inherit); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .chips button, .chips .pick > span { display: flex; align-items: center; gap: 7px; min-height: 46px; padding: 0 15px 0 12px; border-radius: 23px; background: var(--tint); font-size: 15px; white-space: nowrap; }
 .chips svg { width: 20px; height: 20px; }
 .chips [aria-pressed=true], .chips input:checked + span { background: var(--main); color: var(--on-main); font-weight: 600; }

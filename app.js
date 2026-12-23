@@ -92,7 +92,7 @@ async function freshRates() {
 }
 
 /* ---------- 구글 시트와 맞추기 ---------- */
-const SERVER = 9; // 이 앱이 기대하는 Code.gs의 VERSION
+const SERVER = 10; // 이 앱이 기대하는 Code.gs의 VERSION
 let syncing = false, again = false, timer, syncError = '', oldServer = false, noRules = null, cutOff = false;
 
 async function call(op, more = {}, conn = local.conn) {
@@ -271,12 +271,29 @@ const HINTS = {
 };
 const sameCat = (name, dir, but) => cats(dir).some((c) => c.id !== but && catLabel(c).toLowerCase() === name.toLowerCase());
 const liveCat = (id) => { const d = docs.get(id)?.doc; return d?.kind === 'cat' && !d.deleted; };
+/** 가게 자리에 카드나 은행, 지갑 이름이 온 것. 가게를 기억하는 데 쓰지 않는다. */
+const cardish = (v) => /^(cibc|td|rbc|bmo|scotia(bank)?|tangerine|simplii|amex|wallet|지갑|apple pay)( |$)|(visa|mastercard|amex|american express|debit|카드|은행|banking)$/i.test((v || '').replace(/[^\p{L}]+/gu, ' ').trim());
+/** 낱자로 푼다. '샤ㅍ'이나 '샾'까지만 쳐도 '샤퍼스'를 찾는다. */
+const TAIL = 'ᄀ ᄁ ᄀᄉ ᄂ ᄂᄌ ᄂᄒ ᄃ ᄅ ᄅᄀ ᄅᄆ ᄅᄇ ᄅᄉ ᄅᄐ ᄅᄑ ᄅᄒ ᄆ ᄇ ᄇᄉ ᄉ ᄊ ᄋ ᄌ ᄎ ᄏ ᄐ ᄑ ᄒ'.split(' ');
+const jamo = (v) => v.toLowerCase().normalize('NFKD').replace(/[\u11a8-\u11c2]/g, (c) => TAIL[c.charCodeAt(0) - 0x11a8]).replace(/\s+/g, '');
+/** 전에 적은 이름을 자주 쓴 순서로 모은다. 요즘 쓴 것은 세 배로 친다. */
+function usedNames(type) {
+  const all = new Map(), since = addMonths(today().slice(0, 7), -6);
+  for (const t of txs()) {
+    if (t.type !== type || t.pend || !t.memo) continue;
+    const x = all.get(t.memo) || { memo: t.memo, n: 0, keys: new Set([jamo(t.memo)]) };
+    x.n += t.date >= since ? 3 : 1;
+    if (t.raw && !cardish(t.raw)) x.keys.add(jamo(t.raw));
+    all.set(t.memo, x);
+  }
+  return [...all.values()].sort((a, b) => b.n - a.n);
+}
 /** 전에 적은 비슷한 내역을 먼저 보고, 없으면 낱말로 카테고리를 추천한다. */
 function suggest(memo, type = 'out') {
   const q = memo.trim().toLowerCase();
   if (q.length < 2) return '';
   const past = txs().filter((t) => t.type === type && !t.pend && liveCat(t.cat)).sort((a, b) => b.updated - a.updated);
-  const names = (t) => [t.memo, t.raw].filter(Boolean).map((v) => v.toLowerCase());
+  const names = (t) => [t.memo, cardish(t.raw) ? '' : t.raw].filter(Boolean).map((v) => v.toLowerCase());
   const same = past.find((t) => names(t).includes(q)) || past.find((t) => names(t).some((n) => n.length > 1 && (n.includes(q) || q.includes(n))));
   return same ? same.cat : Object.keys(HINTS).find((k) => cats(type).some((c) => c.id === k) && HINTS[k].test(q)) || '';
 }
@@ -405,7 +422,7 @@ const VIEWS = {
         <div class="price num ${d.type === 'in' ? 'in' : ''}">${d.type === 'in' ? '+' : ''}${price(d)}</div>
         <div class="soft">${esc([d.date.slice(5).replace('-', '/') + ' ' + (d.time || ''), d.app].join(', '))}</div><p class="said">${esc(d.text)}</p>
         <div class="btns"><button class="btn line grow" data-act="notpay" data-v="${esc(d.id)}">${H`아님`}</button><button class="btn grow" data-act="ispay" data-v="${esc(d.id)}">${H`맞음`}</button></div></div>`).join('')}
-      ${pend.map((t) => { const ok = ready.includes(t), same = twin(t); return `<div class="card"><div class="row top"><strong>${esc(t.memo)}</strong>${same ? '' : `<button class="soft" data-act="drop" data-v="${esc(t.id)}">${H`삭제`}</button>`}</div>
+      ${pend.map((t) => { const ok = ready.includes(t), same = twin(t); return `<div class="card"><div class="row top">${t.memo ? `<strong>${esc(t.memo)}</strong>` : `<button class="noname" data-act="edit" data-v="${esc(t.id)}">${H`이름?`}</button>`}${same ? '' : `<button class="soft" data-act="drop" data-v="${esc(t.id)}">${H`삭제`}</button>`}</div>
         <div class="price num ${t.type === 'in' ? 'in' : ''}">${t.type === 'in' ? '+' : ''}${price(t)}</div>
         <div class="soft">${esc([t.date.slice(5).replace('-', '/') + ' ' + (t.time || ''), duo() ? phone(t) : '', t.src, foreign(t)].filter(Boolean).join(', '))}</div>
         ${same ? `<div class="same"><strong>${H`중복 의심`}</strong><div class="soft">${esc([same.memo, same.time, same.rule ? T`매달` : same.src ? phone(same) : T`직접 입력`].filter(Boolean).join(', '))}</div>
@@ -620,6 +637,7 @@ function form(t) {
     <div class="seg">${radio('type', t.type, [['out', T`쓴 돈`], ['in', T`번 돈`]])}</div>
     <label class="top" for="amt">${H`금액`}</label><div class="row amt">${units.length > 1 ? `<select id="cur" name="cur" aria-label="${H`돈 단위`}">${units.map((c) => `<option ${c === unit ? 'selected' : ''}>${c}</option>`).join('')}</select>` : `<span class="soft">${unit}</span>`}<input id="amt" name="amt" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${t.amt ? (t.amt / 100).toFixed(t.amt % 100 ? 2 : 0) : ''}"></div><p class="soft" id="fx" role="status"></p>
     <label class="top" for="memo">${H`내용`}</label><input id="memo" name="memo" class="field" maxlength="200" autocomplete="off" placeholder="${H`예: 점심`}" value="${esc(t.memo)}">
+    <div class="chips names" id="fnames" role="group" aria-label="${H`전에 쓴 이름`}" hidden></div>
     <div class="chips" id="fcats">${chips(t.type, t.cat)}</div>
     <p class="soft" id="fhint" role="status"></p>
     ${duo() ? `<div class="seg">${radio('who', t.who, whos())}</div>` : `<input type="hidden" name="who" value="${t.who}">`}
@@ -638,6 +656,24 @@ function form(t) {
     f.querySelectorAll('[name=cat]').forEach((x) => { x.checked = x.value === id; if (x.checked) slideTo($('#fcats'), x.parentElement); });
     hint(id ? T`추천: ${catLabel(docs.get(id).doc)}` : '');
   };
+  // 전에 쓴 이름을 몇 글자만 쳐도 고른다. 고르면 카테고리도 따라온다.
+  const known = {}, namesBox = $('#fnames');
+  const offer = () => {
+    const q = jamo(f.memo.value), all = q ? (known[f.type.value] ??= usedNames(f.type.value)) : [];
+    const at = (x) => Math.min(...[...x.keys].map((k) => k.indexOf(q)).map((i) => (i < 0 ? 2 : i ? 1 : 0)));
+    const hits = all.map((x) => [at(x), x.memo]).filter(([i, memo]) => i < 2 && memo !== f.memo.value.trim()).sort((a, b) => a[0] - b[0]).slice(0, 8);
+    namesBox.innerHTML = hits.map(([, memo]) => `<button type="button">${esc(memo)}</button>`).join('');
+    namesBox.hidden = !hits.length;
+    namesBox.scrollLeft = 0;
+  };
+  namesBox.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    f.memo.blur(); // 한글을 조합하던 중이면 먼저 끝낸다
+    f.memo.value = b.textContent;
+    namesBox.hidden = true;
+    guess();
+  });
   const cents100 = () => { return readAmount(f.amt.value) || 0; };
   // 저장하기 전에 메인 단위로 얼마쯤인지 보여 준다.
   const about = () => {
@@ -672,11 +708,11 @@ function form(t) {
   f.addEventListener('change', (e) => {
     if (['mon', 'date', 'day'].includes(e.target.name)) next();
     if (e.target.name === 'cat') { chosen = true; hint(''); }
-    if (e.target.name === 'type') { chosen = false; $('#fcats').innerHTML = chips(f.type.value, ''); hint(''); guess(); }
+    if (e.target.name === 'type') { chosen = false; $('#fcats').innerHTML = chips(f.type.value, ''); hint(''); guess(); offer(); }
     if (e.target.name === 'cur') about();
   });
   f.amt.addEventListener('input', about);
-  f.memo.addEventListener('input', guess);
+  f.memo.addEventListener('input', () => { guess(); offer(); });
   f.addEventListener('submit', (e) => {
     e.preventDefault();
     const cents = readAmount(f.amt.value);
@@ -817,7 +853,7 @@ const ACT = {
   close() { $('#sheet').close(); },
   cat(v, b) { change(docs.get(b.dataset.id).doc, { cat: v }); },
   who(v, b) { change(docs.get(b.dataset.id).doc, { who: v }); },
-  ok(v) { const t = docs.get(v).doc; change(t, { pend: false, cat: likely(t) }, T`${t.memo} 확인됨`); },
+  ok(v) { const t = docs.get(v).doc; change(t, { pend: false, cat: likely(t) }, T`${t.memo || catName(t)} 확인됨`); },
   merge(v) {
     const t = norm(docs.get(v).doc), u = twin(t);
     if (!u) return draw(true);
@@ -830,7 +866,7 @@ const ACT = {
   // 답은 남아서 같은 곳에서 온 비슷한 글은 다시 묻지 않는다.
   notpay(v) { change(docs.get(v).doc, { say: 'no', text: '' }, T`제외됨`); },
   ispay(v) {
-    const { id, amt, cur, type, shop, by, date, time, app, ...d } = docs.get(v).doc, same = cur === main(), t = { id: 'y' + id, kind: 'tx', type, amt, cur, cents: same ? amt : 0, base: same ? cur : '', cat: '', memo: shop, raw: shop, who: duo() ? 'both' : 'a', by, date, time, pend: true, src: app };
+    const { id, amt, cur, type, shop, by, date, time, app, ...d } = docs.get(v).doc, same = cur === main(), past = !cardish(shop) && shop && txs().filter((x) => !x.pend && x.type === type && x.raw === shop).sort((x, y) => y.updated - x.updated)[0], t = { id: 'y' + id, kind: 'tx', type, amt, cur, cents: same ? amt : 0, base: same ? cur : '', cat: past ? past.cat : '', memo: past ? past.memo : cardish(shop) ? '' : shop, raw: cardish(shop) ? '' : shop, who: duo() ? 'both' : 'a', by, date, time, pend: true, src: app };
     put({ ...docs.get(v).doc, say: 'yes', text: '' }, t);
     toast(T`추가됨`, () => put({ ...docs.get(v).doc, say: '', text: d.text }, { ...t, deleted: true }));
   },

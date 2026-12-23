@@ -4,7 +4,7 @@
  *
  * _data 탭(숨김)이 원본이고, 나머지 탭은 원본에서 자동으로 다시 만들어진다.
  */
-const VERSION = 9;
+const VERSION = 10;
 const TABS = ['요약', '전체 내역', '월별', '쓴 돈 카테고리', '번 돈 카테고리'], PHONES = '폰 연결', INVITE_MS = 15 * 60000; // app.js의 SERVER와 맞춘다
 const TZ = PropertiesService.getScriptProperties().getProperty('TZ') || 'America/Vancouver'; // 처음 연결한 폰의 시간대
 const APP = 'https://dubu-money.github.io/'; // 앱을 올린 주소. 처음 설정을 마치면 여기로 보낸다
@@ -29,6 +29,16 @@ const HINTS = {
   inpay: /payroll|salary|급여|월급/i,
   inback: /refund|환불|환급|cash ?back|tax/i,
 };
+
+// 영어로 들어오는 체인점과, 사람들이 한글로 적는 이름. 이 가계부에 이미 그렇게 적은 내역이 있을 때만 그 이름으로 넣는다.
+const CHAINS = [
+  [/^(esso|shell|petro ?canada|chevron|mobil|husky)\b|\bgas (bar|station)\b|^costco gas/, /^(기름|주유)/], [/parking|impark|paybyphone/, /^주차/], [/^compass|translink/, /^(컴패스|콤파스)/],
+  [/hannam/, /^한남/], [/^costco/, /^코스트코/], [/^shoppers/, /^샤퍼스/], [/^starbucks/, /^(스벅|스타벅스)/], [/^h ?mart/, /^(한아름|h ?마트|에이치마트)/i], [/^t ?& ?t/, /^(t ?& ?t|티앤티)/i],
+  [/^save on foods/, /^세이브온/], [/^safeway/, /^세이프웨이/], [/superstore/, /^슈퍼스토어/], [/^wal ?mart/, /^월마트/], [/^whole ?foods/, /^홀푸/], [/^trader joe/, /^트레이더/], [/^london drugs/, /^런던드/],
+  [/^ikea/, /^이케아/], [/^amazon|^amzn/, /^아마존/], [/^uniqlo/, /^유니클로/], [/^muji/, /^무지/], [/^dollarama/, /^달러라마/], [/^home depot/, /^홈디포/], [/^canadian tire/, /^캐네디언/], [/^best buy/, /^베스트바이/], [/^winners/, /^위너스/], [/^staples/, /^스테이플/],
+  [/^tim hortons/, /^(팀홀튼|팀홀튼스|팀호튼)/], [/^mc ?donalds/, /^(맥도날드|맥날)/], [/^subway/, /^(서브웨이|써브웨이)/], [/^a ?& ?w/, /^a ?& ?w/i], [/^paris baguette/, /^파리바게/], [/^haidilao/, /^하이디라오/], [/^blenz/, /^블렌즈/],
+  [/^uber (eats|\* ?eats)/, /^우버 ?이츠/], [/^uber/, /^우버/], [/^evo\b/, /^(evo|에보)/i], [/^bc hydro/, /^bc ?hydro|^비씨 ?하이드로/i], [/^netflix/, /^넷플릭스/], [/youtube/, /^유튜브/], [/^disney/, /^디즈니/],
+];
 
 // 초대에 쓰는 낱말. 말마다 128개라서 네 개를 뽑으면 2억 6천만 가지가 넘는다.
 const WORDS = {
@@ -524,7 +534,7 @@ function parse_(q, main) {
   const clear = !!(amount || merchant || bought || receipt || refund || sentTo || from || /^[\s\d.,$₩￦€£¥₫฿₱₹원엔円A-Z]+$/.test(body) || /paid you|received|deposited|deposit of|direct deposit|입금|credited|payroll/i.test(said));
   if (!clear && !said.includes('¤')) return { skip: '금액이 없음' };
   const type = refund || (!bought && !sentTo && /sent you|paid you|received|deposit|입금|credited|payroll/i.test(said)) ? 'in' : 'out';
-  let shop = merchant, real = !!merchant; // real: 보낸 사람이 아니라 문장에서 읽은 가게 이름
+  let shop = isCard_(merchant) ? '' : merchant, real = !!shop; // real: 보낸 사람이 아니라 문장에서 읽은 가게 이름
   if (!shop) {
     const day = '(?:\\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun|today)';
     // on이나 for가 가게 이름에 들어 있기도 해서, 뒤에 카드나 날짜, 금액이 올 때만 거기서 끊는다.
@@ -537,6 +547,12 @@ function parse_(q, main) {
     else if (head) shop = head[1];
     else if (at && !/^(your|the|my) (card|account|visa|bank|credit|debit|chequing|savings)\b/i.test(at[1])) shop = at[1];
     else if (title && !/[$₩€£¥]|purchase|transaction|transfer|alert|spent|결제|승인|거래/i.test(title)) shop = title;
+    // 제목이 카드나 은행 이름이면 가게가 아니다. 본문에서 금액을 빼고 이름만 남으면 그것이 가게다.
+    if (isCard_(shop)) {
+      const rest = said.split('|').map((v) => v.trim()).filter((v) => v && !isCard_(v)).map((v) => v.replace(/¤/g, ' ').split(/[,•·]| [-–] /).map((w) => w.trim()).find((w) => /\p{L}{2}/u.test(w) && !isCard_(w)) || '').filter(Boolean);
+      shop = rest.length === 1 && rest[0].split(' ').length < 6 && !/[.!?:]|\b(you|your|purchase|transaction|payment|balance|approved|pending|was|is|has|been|new|with|using|ending)\b|결제|승인|거래|사용/i.test(rest[0]) ? rest[0] : '';
+      real = !!shop;
+    }
   }
   return { amt: got.amt, cur: got.cur, type, shop: s(shop).slice(0, 100), real, clear };
 }
@@ -551,6 +567,29 @@ function capture_(q, who) {
 
 /** 이름과 문장을 견줄 때 쓰는 모양. 지점이나 주문 번호는 뺀다. */
 function plainName_(x) { return String(x || '').toLowerCase().replace(/[#*\d]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+/** 가게 이름의 뼈대. 결제 대행사 표시(SQ *), 지점 번호, 기호를 뺀다. */
+function shopKey_(x) {
+  return String(x || '').toLowerCase().replace(/^(sq|tst|sp|py|pp|paypal)\s*\*\s*/, '').replace(/['’`]/g, '').replace(/[^\p{L}&]+/gu, ' ').trim().replace(/^the /, '');
+}
+/** 가게가 아니라 카드나 은행, 지갑의 이름인지. */
+function isCard_(x) {
+  const k = shopKey_(x), strong = /^(cibc|td|rbc|bmo|scotia|scotiabank|tangerine|simplii|hsbc|desjardins|vancity|amex|visa|mastercard|interac|debit|card|bank|banking|wallet|카드|은행|지갑)$/;
+  if (/^(apple|google|samsung) pay$|(^| )(visa|mastercard|amex|american express|debit|(credit|debit|prepaid) card)$|(현대|삼성|신한|국민|우리|하나|롯데|농협|비씨|bc|kb|nh) ?카드$|은행$/.test(k)) return true;
+  const w = k.split(' ');
+  return w.some((v) => strong.test(v)) && w.every((v) => strong.test(v) || /^(canada|trust|royal|mobile|app|alerts?|credit|chequing|savings|infinite|world|elite|gold|platinum|aventura|aeroplan|dividend|cash|back|cashback|rewards?|business|select|classic|apple|google|samsung|pay|my)$/.test(v));
+}
+/** 가게를 못 읽은 결제에 앱 이름을 대신 적어도 되는지. 은행, 지갑, 메일, 문자 앱은 가게가 아니다. */
+const shopApp_ = (app) => (isCard_(app) || /^(gmail|mail|메일|messages?|메시지|outlook|spark|알림|alerts?|notifications?|apple pay)$/i.test(app) ? '' : app);
+/** 두 이름이 같은 가게일 만한 정도. 3은 지점만 다름, 2는 한쪽이 다른 쪽의 앞부분, 1은 앞 두 낱말 넘게 같음. */
+function closeShop_(a, b) {
+  const x = shopKey_(a), y = shopKey_(b);
+  if (!x || !y) return 0;
+  if (x === y) return 3;
+  if (/\bgas\b/.test(x) !== /\bgas\b/.test(y)) return 0; // 코스트코와 코스트코 주유소는 다르다
+  const p = x.split(' '), q = y.split(' '), n = p.findIndex((w, i) => w !== q[i]), same = (n < 0 ? p : p.slice(0, n)).join(' ');
+  if (same.length >= 4 && (same === x || same === y)) return 2;
+  return same.includes(' ') && same.length >= 10 ? 1 : 0;
+}
 /** 같은 가게로 볼 만한지. HANNAM과 Hannam Supermarket처럼 첫 낱말이 같으면 같은 가게다. */
 function sameShop_(a, b) {
   const x = plainName_(a), y = plainName_(b), first = (v) => v.split(/[^\p{L}]+/u).filter((w) => w.length > 2 && !/^(the|tst|paypal|store|shop)$/.test(w))[0];
@@ -589,44 +628,63 @@ function read_(q, who) {
     if (say === 'no') return skip('전에 아니라고 답함', true);
     if (!say) {
       if (open.length || txs.some((d) => d.via && like(d))) return skip('중복');
-      save_(db, [{ id: 'q' + Utilities.getUuid(), kind: 'ask', updated: Date.now(), from, subj, app, text: text.slice(0, 300), amt: p.amt, cur: p.cur, type: p.type, shop: p.shop || app, by: who, date, time, at: now.getTime(), say: '' }]);
+      save_(db, [{ id: 'q' + Utilities.getUuid(), kind: 'ask', updated: Date.now(), from, subj, app, text: text.slice(0, 300), amt: p.amt, cur: p.cur, type: p.type, shop: p.shop || shopApp_(app), by: who, date, time, at: now.getTime(), say: '' }]);
       return { added: true, text: '확인 필요: ' + money_(p.amt, p.cur) };
     }
   }
   // 한 결제가 "거래" 자동화, 지갑 알림, 은행 앱 알림, 이메일로 여러 번 들어오면 하나로 합친다.
-  // 15분 안이면 가게 이름을 못 읽어도 합치고, 그 뒤 하루까지는 가게가 같고 그 앱에서 아직 안 온 결제만 합친다.
+  // 15분(가게를 모르는 은행 알림은 한 시간) 안이면 가게 이름을 못 읽어도 합치고, 그 뒤 하루까지는 가게가 같고 그 앱에서 아직 안 온 결제만 합친다.
   // 메일은 한 앱에 가게 영수증과 결제사 메일이 함께 오니 보낸 사람까지 보고 가른다.
   const mail = via === 'alert' && !!q.subtitle && /mail|메일|outlook|spark/i.test(app), ch = mail ? plainName_(app + '|' + (q.title || '')).slice(0, 60) : app;
   const twice = (d) => mail && d.src === app && d.via === via; // 같은 메일 앱에서 온 것은 가게도 같아야 합친다
   const other = (d) => d.via !== via || d.src !== app || (mail && got_(d.id).length > 0 && !got_(d.id).includes(ch));
   const same = txs.filter((d) => d.via && d.type === p.type && like(d)).sort((x, y) => x.at - y.at);
-  const twin = same.find((d) => (other(d) ? now - d.at < 15 * 60000 && !got_(d.id).includes(ch) && (!twice(d) || sameShop_(d.raw || d.memo, p.shop)) : now - d.at < 60000 && d.raw === p.shop)) ||
+  const twin = same.find((d) => (other(d) ? now - d.at < (via === 'alert' && (!p.shop || !d.raw || isCard_(d.raw)) ? 60 : 15) * 60000 && !got_(d.id).includes(ch) && (!twice(d) || sameShop_(d.raw || d.memo, p.shop)) : now - d.at < 60000 && d.raw === p.shop)) ||
     (via === 'alert' && p.real && same.find((d) => other(d) && !got_(d.id).includes(ch) && sameShop_(d.raw || d.memo, p.shop)));
   if (twin) {
     if (other(twin)) got_(twin.id, ch);
-    if (twin.pend && !twin.deleted && !twin.raw && p.shop) save_(db, [Object.assign({}, twin, { raw: p.shop, memo: p.shop, updated: Date.now() }, guess_(txs, p.shop, p.type))]);
+    // 이름 없이 먼저 온 결제는 나중 알림의 가게 이름으로 채운다. 이미 확인한 것은 이름만 채운다.
+    if (!twin.deleted && !twin.raw && p.shop && (twin.pend || !twin.memo)) {
+      const g = guess_(txs, p.shop, p.type), name = twin.memo && twin.memo !== twin.src ? twin.memo : g.memo || p.shop;
+      save_(db, [Object.assign({}, twin, twin.pend ? g : {}, { raw: p.shop, memo: name, updated: Math.max(Date.now(), twin.updated + 1) })]);
+    }
     return { added: false, text: '중복' };
   }
   const rate = rate_(p.cur, main, date);
   const doc = Object.assign({
     id: 'n' + Utilities.getUuid(), kind: 'tx', updated: Date.now(), date, time, type: p.type, amt: p.amt, cur: p.cur, cents: rate ? Math.max(1, Math.round(p.amt * rate)) : 0, base: rate ? main : '',
-    memo: p.shop || app, raw: p.shop, by: who, pend: true, src: app, via, at: now.getTime(), cat: '', who: duo_(txs) ? 'both' : 'a',
+    memo: p.shop || shopApp_(app), raw: p.shop, by: who, pend: true, src: app, via, at: now.getTime(), cat: '', who: duo_(txs) ? 'both' : 'a',
   }, guess_(txs, p.shop, p.type));
   if (mail) got_(doc.id, ch);
+  else if (!doc.memo) log_(now, who, app, text, '넣음, 가게 이름 없음'); // 이 은행이 어떤 모양으로 보내는지 나중에 볼 수 있게
   // 먼저 온 애매한 글이 이 결제 이야기였으면 묻던 것을 거둔다.
   save_(db, [doc].concat(open.map((d) => Object.assign({}, d, { deleted: true, text: '', updated: Math.max(Date.now(), d.updated + 1) }))));
-  return { added: true, text: '추가: ' + doc.memo + ' ' + money_(doc.amt, doc.cur) };
+  return { added: true, text: '추가: ' + (doc.memo || app) + ' ' + money_(doc.amt, doc.cur) };
 }
 
 /** 같은 가게를 전에 어떻게 정리했는지 먼저 보고, 없으면 낱말로 짐작한다. */
 function guess_(txs, shop, type) {
-  if (!shop) return {};
-  // 지점 번호만 다른 같은 가게(HANNAM #12, HANNAM #7)는 한 가게로 본다.
-  const norm = plainName_;
-  const past = txs.filter((d) => !d.deleted && !d.pend && d.type === type && d.raw && (d.raw === shop || (norm(shop) && norm(d.raw) === norm(shop)))).sort((x, y) => y.updated - x.updated)[0];
-  if (past) return { cat: past.cat, hint: past.cat, memo: past.memo, who: past.who };
+  // 카드 이름만 온 결제를 외우면 다른 가게까지 같은 이름이 된다.
+  if (!shop || isCard_(shop)) return {};
+  const mine = txs.filter((d) => !d.deleted && !d.pend && d.type === type), plain = plainName_(shop);
+  const past = mine.filter((d) => d.raw).map((d) => ({ d, n: d.raw === shop ? 5 : plain && plainName_(d.raw) === plain ? 4 : closeShop_(d.raw, shop) })).filter((x) => x.n).sort((x, y) => y.n - x.n || y.d.updated - x.d.updated)[0];
+  const named = past && past.d.memo && past.d.memo !== past.d.raw;
+  const chain = named ? null : chain_(mine, shop);
+  // 앞부분만 같은 가게에서 영어 이름을 가져오면 틀린 이름이 되니, 고쳐 적은 이름만 물려준다.
+  if (past) return Object.assign({ cat: past.d.cat, hint: past.d.cat, who: past.d.who }, named ? { memo: past.d.memo } : chain ? { memo: chain.memo } : {});
+  if (chain) return chain;
   const hit = Object.keys(HINTS).filter((k) => /^in/.test(k) === (type === 'in')).find((k) => HINTS[k].test(shop));
   return hit ? { cat: hit, hint: hit } : {};
+}
+/** 체인점이면 이 가계부에서 가장 많이 적은 이름과 카테고리를 쓴다. */
+function chain_(mine, shop) {
+  const key = shopKey_(shop), hit = CHAINS.find((c) => c[0].test(key));
+  if (!hit) return null;
+  const most = (list) => { const n = {}; list.forEach((v) => { n[v] = (n[v] || 0) + 1; }); return Object.keys(n).sort((a, b) => n[b] - n[a])[0]; };
+  const same = mine.filter((d) => hit[1].test(d.memo)), memo = most(same.map((d) => d.memo));
+  if (!memo) return null;
+  const cat = most(same.filter((d) => d.memo === memo && d.cat).map((d) => d.cat)) || '';
+  return { memo, cat, hint: cat };
 }
 
 function log_(now, who, app, text, why) {
