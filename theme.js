@@ -30,6 +30,7 @@ const Theme = (() => {
     return out;
   }
 
+  const COLORS = 16; // 카테고리 색의 수
   const TURN = { comp: 180, split: 150, near: 60 };
   /** 짝이 되는 색. 색을 구별하기 어려운 사람도 알아보게 밝기도 조금 다르게 한다. */
   function partner(c, match) {
@@ -56,10 +57,24 @@ const Theme = (() => {
       if (i % 2 === 0 && h > 38 && h < 115) h = 38; // 어두운 노랑은 탁한 갈색이 되므로 벽돌색으로 옮긴다
       v['c' + (i + 1)] = both(hex(i % 2 ? .76 : .6, C, h), hex(i % 2 ? .69 : .52, C, h));
     });
+    // 앞 색과 너무 비슷한 것과 아홉째부터는, 이미 쓴 색과 가장 멀리 떨어진 색으로 고른다.
+    const lab = (h) => { const x = lch(h), r = x.H * Math.PI / 180; return [x.L, x.C * Math.cos(r), x.C * Math.sin(r)]; };
+    const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), C = clamp(c.C * 1.25, .1, .15), spare = [];
+    for (const L of [.45, .6, .74, .84]) for (let h = 0; h < 360; h += 15) if (L > .65 || h < 38 || h > 115) spare.push({ L, h, at: lab(hex(L, C, h)), near: 9 });
+    const use = (at) => { for (const x of spare) x.near = Math.min(x.near, far(x.at, at)); };
+    use(lab('#8f8f98'));
+    const old = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => lab(v['c' + n].match(/#\w{6}/)[0])), keep = old.map((a, n) => old.slice(0, n).every((b) => far(a, b) >= .07));
+    old.forEach((a, n) => { if (keep[n]) use(a); });
+    for (let n = 1; n <= COLORS; n++) {
+      if (keep[n - 1]) continue;
+      const best = spare.reduce((a, b) => (b.near > a.near ? b : a));
+      v['c' + n] = both(hex(best.L, C, best.h), hex(Math.max(.42, best.L - .06), C, best.h));
+      use(best.at);
+    }
     return v;
   }
   const apply = (color, match) => Object.entries(make(color, match)).forEach(([k, x]) => document.documentElement.style.setProperty('--' + k, x));
   const pair = (color, match) => { const v = make(color, match); return [v.pa, v.pb]; };
-  return { make, apply, pair, contrast };
+  return { make, apply, pair, contrast, lch, COLORS };
 })();
 if (typeof module !== 'undefined') module.exports = Theme;

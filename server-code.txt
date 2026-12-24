@@ -4,7 +4,7 @@
  *
  * _data 탭(숨김)이 원본이고, 나머지 탭은 원본에서 자동으로 다시 만들어진다.
  */
-const VERSION = 10;
+const VERSION = 11;
 const TABS = ['요약', '전체 내역', '월별', '쓴 돈 카테고리', '번 돈 카테고리'], PHONES = '폰 연결', INVITE_MS = 15 * 60000; // app.js의 SERVER와 맞춘다
 const TZ = PropertiesService.getScriptProperties().getProperty('TZ') || 'America/Vancouver'; // 처음 연결한 폰의 시간대
 const APP = 'https://dubu-money.github.io/'; // 앱을 올린 주소. 처음 설정을 마치면 여기로 보낸다
@@ -388,7 +388,7 @@ function clean_(d) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date) || !whole(amt) || !amt || !whole(d.cents) || (unit && !d.cents)) return null;
   return Object.assign(base, {
     date: d.date, time: /^\d{2}:\d{2}$/.test(d.time) ? d.time : '', type: d.type === 'in' ? 'in' : 'out', amt, cur, cents: d.cents, base: unit,
-    cat, memo: s(d.memo, 200), who, by, rule: /^[\w-]{1,60}$/.test(d.rule || '') ? d.rule : '', pend: !!d.pend, raw: s(d.raw, 200), src: s(d.src, 60), hint: /^[\w-]{1,60}$/.test(d.hint || '') ? d.hint : '',
+    cat, memo: s(d.memo, 200), who, by, rule: /^[\w-]{1,60}$/.test(d.rule || '') ? d.rule : '', pend: !!d.pend, auto: !!d.auto && !d.pend, raw: s(d.raw, 200), src: s(d.src, 60), hint: /^[\w-]{1,60}$/.test(d.hint || '') ? d.hint : '',
     apart: /^[\w,-]{1,600}$/.test(d.apart || '') ? d.apart : '',
   });
 }
@@ -646,7 +646,7 @@ function read_(q, who) {
     // 이름 없이 먼저 온 결제는 나중 알림의 가게 이름으로 채운다. 이미 확인한 것은 이름만 채운다.
     if (!twin.deleted && !twin.raw && p.shop && (twin.pend || !twin.memo)) {
       const g = guess_(txs, p.shop, p.type), name = twin.memo && twin.memo !== twin.src ? twin.memo : g.memo || p.shop;
-      save_(db, [Object.assign({}, twin, twin.pend ? g : {}, { raw: p.shop, memo: name, updated: Math.max(Date.now(), twin.updated + 1) })]);
+      save_(db, [sure_(db, Object.assign({}, twin, twin.pend ? g : {}, { raw: p.shop, memo: name, updated: Math.max(Date.now(), twin.updated + 1) }))]);
     }
     return { added: false, text: '중복' };
   }
@@ -655,6 +655,7 @@ function read_(q, who) {
     id: 'n' + Utilities.getUuid(), kind: 'tx', updated: Date.now(), date, time, type: p.type, amt: p.amt, cur: p.cur, cents: rate ? Math.max(1, Math.round(p.amt * rate)) : 0, base: rate ? main : '',
     memo: p.shop || shopApp_(app), raw: p.shop, by: who, pend: true, src: app, via, at: now.getTime(), cat: '', who: duo_(txs) ? 'both' : 'a',
   }, guess_(txs, p.shop, p.type));
+  Object.assign(doc, sure_(db, doc));
   if (mail) got_(doc.id, ch);
   else if (!doc.memo) log_(now, who, app, text, '넣음, 가게 이름 없음'); // 이 은행이 어떤 모양으로 보내는지 나중에 볼 수 있게
   // 먼저 온 애매한 글이 이 결제 이야기였으면 묻던 것을 거둔다.
@@ -687,6 +688,21 @@ function chain_(mine, shop) {
   return { memo, cat, hint: cat };
 }
 
+/**
+ * 늘 똑같이 적는 가게면 확인을 건너뛴다. 직접 확인한 최근 세 번의 카테고리와 쓴 사람이 모두 같아야 한다.
+ * 중복 같거나 평소보다 훨씬 큰 금액은 그대로 묻는다. 저절로 넘어간 것은 근거로 세지 않아서, 틀린 것이 스스로 굳지 않는다.
+ */
+function sure_(db, d) {
+  if (!d.pend || !d.raw || !d.memo || isCard_(d.raw)) return d;
+  const docs = db.docs.map((x) => x.doc), txs = docs.filter((x) => x.kind === 'tx' && !x.deleted && x.id !== d.id);
+  const past = txs.filter((x) => !x.pend && !x.auto && !x.rule && x.type === d.type && x.memo === d.memo).sort((a, b) => (a.date + (a.time || '') < b.date + (b.time || '') ? 1 : -1));
+  const last = past.slice(0, 3), one = last[0];
+  if (last.length < 3 || !one.cat || last.some((x) => x.cat !== one.cat || x.who !== one.who)) return d;
+  if (docs.some((x) => x.kind === 'cat' && x.id === one.cat && x.deleted)) return d;
+  if (!d.cents || d.cents > 2 * Math.max.apply(null, past.slice(0, 30).map((x) => x.cents || 0))) return d;
+  return twinOf_(d, txs) || txs.some((u) => u.pend && u.date === d.date && u.amt === d.amt && u.cur === d.cur && u.type === d.type) ? d : Object.assign({}, d, { cat: one.cat, hint: one.cat, who: one.who, pend: false, auto: true });
+}
+
 function log_(now, who, app, text, why) {
   const ss = book_();
   let sh = ss.getSheetByName(LOG);
@@ -704,10 +720,10 @@ function log_(now, who, app, text, why) {
 function today_() {
   const day = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   const db = load_(), v = view_(db), txs = v.txs.filter((t) => t.type === 'out');
-  const mine = txs.filter((t) => t.date === day && !t.dup), left = txs.filter((t) => t.pend).length + db.docs.filter((d) => d.doc.kind === 'ask' && !d.doc.deleted && !d.doc.say).length;
+  const mine = txs.filter((t) => t.date === day && !t.dup), auto = mine.filter((t) => t.auto).length, left = txs.filter((t) => t.pend).length + db.docs.filter((d) => d.doc.kind === 'ask' && !d.doc.deleted && !d.doc.say).length;
   return {
     text: mine.length || left
-      ? '오늘 ' + mine.length + '건, ' + money_(mine.reduce((s, t) => s + t.cents, 0), v.main) + (left ? ', 확인할 결제 ' + left + '건' : '')
+      ? '오늘 ' + mine.length + '건, ' + money_(mine.reduce((s, t) => s + t.cents, 0), v.main) + (auto ? ', 자동 확인 ' + auto + '건' : '') + (left ? ', 확인할 결제 ' + left + '건' : '')
       : '오늘 쓴 돈 없음',
   };
 }
@@ -850,7 +866,7 @@ function listRows_(v) {
   const cut = (r) => r.filter((x, i) => v.duo || i !== 5); // 혼자 쓸 때는 '누가'가 없다
   return [['날짜', '요일', '구분', '카테고리', '내용', '누가', '금액', '낸 금액', '상태', '시간', '가게 원래 이름', '입력']].concat(v.txs.map((t) => [
     t.date, day(t.date), t.type === 'in' ? '번 돈' : '쓴 돈', text_(v.catName(t)), text_(t.memo), text_(v.names[t.who]), t.wait || t.dup ? '' : t.cents / 100, t.cur === v.main ? '' : money_(t.amt, t.cur),
-    t.dup ? '중복 의심' : t.wait ? '환율 대기' : t.pend ? '확인 전' : '', t.time, text_(t.raw), t.src ? text_(t.src) : '직접',
+    t.dup ? '중복 의심' : t.wait ? '환율 대기' : t.pend ? '확인 전' : t.auto ? '자동 확인' : '', t.time, text_(t.raw), t.src ? text_(t.src) : '직접',
   ])).map(cut);
 }
 

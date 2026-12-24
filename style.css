@@ -196,6 +196,9 @@ a { color: inherit; }
 .pie text { fill: var(--soft); stroke: none; font-size: 9.5px; text-anchor: middle; }
 .pie .pct { fill: var(--ink); font-size: 19px; font-weight: 700; }
 .drill { padding: 0 0 8px 14px; }
+.shop > svg { flex: none; width: 18px; margin-left: -6px; color: var(--soft); }
+.shop[aria-expanded=true] > svg { transform: rotate(90deg); }
+.wider { margin-top: 14px; }
 .months { position: relative; display: flex; gap: 4px; margin: 14px -20px 0; padding: 0 20px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .months::-webkit-scrollbar { display: none; }
 .months button { flex: none; width: calc((100% - 20px) / 6); }

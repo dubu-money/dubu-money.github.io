@@ -97,6 +97,8 @@ const LANGS = {
       "부제목": "Subtitle",
       "결제?": "Payment?",
       "이름?": "Name?",
+      "자동": "Auto",
+      "자동 확인": "Auto-confirmed",
       "전에 쓴 이름": "Names used before",
       "아님": "No",
       "맞음": "Yes",

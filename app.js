@@ -92,7 +92,7 @@ async function freshRates() {
 }
 
 /* ---------- 구글 시트와 맞추기 ---------- */
-const SERVER = 10; // 이 앱이 기대하는 Code.gs의 VERSION
+const SERVER = 11; // 이 앱이 기대하는 Code.gs의 VERSION
 let syncing = false, again = false, timer, syncError = '', oldServer = false, noRules = null, cutOff = false;
 
 async function call(op, more = {}, conn = local.conn) {
@@ -357,7 +357,7 @@ const iconOf = (k) => {
 const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[iconOf(k)]}</svg>`;
 
 /* ---------- 화면 ---------- */
-const ui = { colors: false, dir: 'out', catdir: 'out', naming: '', picked: '', askAddr: false, step: '', auto: false, sub: '', room: 0, how: 'tap', tab: 'home', month: today().slice(0, 7), day: today(), find: '', scope: 'month', kind: 'any', by: 'all', who: 'all', span: 'month', open: null, list: false, pie: false };
+const ui = { colors: false, dir: 'out', catdir: 'out', naming: '', picked: '', askAddr: false, step: '', auto: false, sub: '', room: 0, how: 'tap', tab: 'home', month: today().slice(0, 7), day: today(), find: '', scope: 'month', kind: 'any', by: 'all', shop: '', who: 'all', span: 'month', open: null, list: false, pie: false };
 
 /** 두 사람을 두 동그라미로 나타낸다. 함께 쓴 돈은 겹친 동그라미, 따로 쓴 돈은 그 사람 색 하나다. */
 const side = (w) => (w === 'both' ? w : w === me() ? 'a' : 'b'); // 내 색은 늘 고른 색, 배우자는 짝이 되는 색
@@ -366,20 +366,29 @@ const seg = (act, now, opts, more = '') => `<div class="seg">${opts.map(([v, n])
 /** 메인 단위로 바꾼 금액. 환율을 한 번도 못 받았으면 낸 그대로 보여 준다. */
 const price = (t) => (t.cents ? (t.base ? '' : '≈') + money(t.cents) : money(t.amt, t.cur));
 const foreign = (t) => (t.cur === main() ? '' : t.cents ? money(t.amt, t.cur) : T`환율 대기`);
+/** 저절로 확인된 결제. 이레 동안만 표시하고, 고치면 바로 없어진다. */
+const fresh = (t) => t.auto && Date.parse(today()) - Date.parse(t.date) < 7 * 86400000;
 const item = (t, showDate) => `<button class="item" data-act="edit" data-v="${esc(t.id)}"><span class="disc">${icon(t.cat || (t.type === 'in' ? 'in' : ''))}</span>
-  <span class="grow"><strong>${esc(t.memo || catName(t))}</strong><span class="soft sub">${duo() ? mark(t.who) : ''}${esc([showDate ? t.date.slice(showDate === 'year' ? 5 : 0).replaceAll('-', '/') : '', t.memo ? catName(t) : '', duo() ? whoName(t.who) : '', foreign(t), ruleOf(t) ? T`매달` : '', docs.get(t.id).dirty && local.conn ? T`동기화 대기` : ''].filter(Boolean).join(', '))}${t.pend ? `<em>${H`확인 전`}</em>` : ''}</span></span>
+  <span class="grow"><strong>${esc(t.memo || catName(t))}</strong><span class="soft sub">${duo() ? mark(t.who) : ''}${esc([showDate ? t.date.slice(showDate === 'year' ? 5 : 0).replaceAll('-', '/') : '', t.memo ? catName(t) : '', duo() ? whoName(t.who) : '', foreign(t), ruleOf(t) ? T`매달` : '', docs.get(t.id).dirty && local.conn ? T`동기화 대기` : ''].filter(Boolean).join(', '))}${t.pend ? `<em>${H`확인 전`}</em>` : fresh(t) ? `<em>${H`자동`}</em>` : ''}</span></span>
   <span class="num amount ${t.type === 'in' ? 'in' : ''}">${t.type === 'in' ? '+' : ''}${price(t)}</span></button>`;
 
 const backupLine = () => T`백업 ${when(new Date(local.backup.at), { year: 'numeric', month: 'long', day: 'numeric' })}`;
 
 const yearName = (y) => when(new Date(y + '-06-15T12:00'), { year: 'numeric' });
 const stepper = (year) => `<div class="step" style="margin-top:18px"><button data-act="month" data-v="${year ? -12 : -1}" aria-label="${H`이전`}">${icon('left')}</button><button class="name" data-act="month" data-v="0">${esc(year ? yearName(ui.month.slice(0, 4)) : monthName(ui.month))}</button><button data-act="month" data-v="${year ? 12 : 1}" aria-label="${H`다음`}">${icon('right')}</button></div>`;
+/** 한 카테고리의 내역을 가게별로 묶는다. 한 번뿐인 가게는 내역 그대로 보인다. */
+function byShop(rows) {
+  const all = new Map();
+  rows.forEach((t) => { const k = (t.memo || '').trim().toLowerCase(); all.set(k, [...(all.get(k) || []), t]); });
+  return [...all].map(([k, l]) => [k, l, total(l)]).sort((a, b) => b[2] - a[2]).map(([k, l, sum]) => (l.length === 1 ? item(l[0], 'year') : `<button class="item shop" data-act="shop" data-v="${esc(k || '-')}" aria-expanded="${ui.shop === (k || '-')}"><span class="disc">${icon(l[0].cat)}</span>
+    <span class="grow"><strong>${esc(l[0].memo.trim() || T`이름?`)}</strong><span class="soft sub">${H`${l.length}건`}</span></span><span class="num amount">${money(sum)}</span>${icon('right')}</button>${ui.shop === (k || '-') ? `<div class="drill">${l.map((t) => item(t, 'year')).join('')}</div>` : ''}`)).join('');
+}
 /** 통계의 검색 결과. 한 달과 일 년은 화살표로 옮겨 가며 찾는다. */
 function finds() {
   const plain = (v) => v.toLowerCase().replace(/[,$₩]/g, ''), words = plain(ui.find).trim().split(/\s+/);
   const at = { month: ui.month, year: ui.month.slice(0, 4), all: '' }[ui.scope];
-  const hits = txs().filter((t) => { if (!t.date.startsWith(at) || (ui.kind !== 'any' && t.type !== ui.kind) || (duo() && ui.by !== 'all' && t.who !== ui.by)) return false; const text = plain([t.type === 'in' ? T`번 돈` : T`쓴 돈`, t.memo, t.raw, catName(t), whoName(t.who), t.date, (t.cents / 100).toFixed(2), t.amt / 100, t.cur].join(' ')); return words.every((w) => text.includes(w)); }).sort(newest);
-  return `<div class="filters">${seg('scope', ui.scope, [['all', T`전체`], ['year', T`일 년`], ['month', T`한 달`]])}${seg('kind', ui.kind, [['any', T`전체`], ['out', T`쓴 돈`], ['in', T`번 돈`]])}${duo() ? seg('by', ui.by, [['all', T`전체`], ...['a', 'b'].map((w) => [w, whoName(w)])]) : ''}${at ? stepper(ui.scope === 'year') : ''}</div>${found(hits)}`;
+  const every = txs().filter((t) => { if ((ui.kind !== 'any' && t.type !== ui.kind) || (duo() && ui.by !== 'all' && t.who !== ui.by)) return false; const text = plain([t.type === 'in' ? T`번 돈` : T`쓴 돈`, t.memo, t.raw, catName(t), whoName(t.who), t.date, (t.cents / 100).toFixed(2), t.amt / 100, t.cur].join(' ')); return words.every((w) => text.includes(w)); }).sort(newest), hits = every.filter((t) => t.date.startsWith(at));
+  return `<div class="filters">${seg('scope', ui.scope, [['all', T`전체`], ['year', T`일 년`], ['month', T`한 달`]])}${seg('kind', ui.kind, [['any', T`전체`], ['out', T`쓴 돈`], ['in', T`번 돈`]])}${duo() ? seg('by', ui.by, [['all', T`전체`], ...['a', 'b'].map((w) => [w, whoName(w)])]) : ''}${at ? stepper(ui.scope === 'year') : ''}</div>${hits.length || !every.length ? found(hits) : `<p class="soft">${esc(at.length === 4 ? yearName(at) : monthName(at))}: ${H`${0}건`}</p><h2 class="wider">${H`전체`}</h2>${found(every)}`}`;
 }
 const spend = (list) => { const s = {}; list.forEach((t) => { (s[t.date] = s[t.date] || { in: 0, out: 0 })[t.type] += worth(t); }); return s; };
 const dayCell = (date, s = { in: 0, out: 0 }) => `<button data-act="day" data-v="${date}" aria-pressed="${date === ui.day}" class="${new Date(date + 'T12:00').getDay() ? '' : 'sun'} ${date === today() ? 'now' : ''}" aria-label="${esc(dayName(date))}"><b>${Number(date.slice(8))}</b>${s.out ? `<small class="num">${brief(s.out)}</small>` : ''}${s.in ? `<small class="num in">+${brief(s.in)}</small>` : ''}</button>`;
@@ -415,6 +424,7 @@ const VIEWS = {
   review() {
     const pend = txs().filter((t) => t.pend).sort(newest);
     const spent = txs().filter((t) => t.type === 'out' && t.date === today() && !(t.pend && twin(t)));
+    const since = ymd(new Date(Date.now() - 86400000)), autos = txs().filter((t) => t.auto && t.date >= since).sort(newest); // 오늘과 어제
     const ready = pend.filter((t) => likely(t) && !twin(t));
     return `<div class="page"><h1>${H`확인`}</h1><p class="soft">${H`오늘 쓴 돈 ${money(total(spent))}, ${spent.length}건`}</p>
       ${ready.length > 1 ? `<button class="btn wide all" data-act="okall">${H`${ready.length}건 모두 확인`}</button>` : ''}
@@ -431,6 +441,7 @@ const VIEWS = {
         ${duo() ? seg('who', t.who, whos(), `data-id="${esc(t.id)}"`) : ''}
         <div class="btns"><button class="btn line" data-act="edit" data-v="${esc(t.id)}">${H`수정`}</button><button class="btn grow" data-act="ok" data-v="${esc(t.id)}" ${ok ? '' : 'disabled'}>${ok ? H`완료` : H`카테고리 선택`}</button></div></div>`}`; }).join('')
         || (asks().length ? '' : `<div class="done">${mark('both')}<strong>${H`완료`}</strong></div>`)}
+      ${autos.length ? `<h2>${H`자동 확인`}</h2><p class="soft">${H`${autos.length}건`}, ${money(total(autos))}</p>${autos.map((t) => item(t, 'year')).join('')}` : ''}
 </div>`;
   },
 
@@ -455,11 +466,11 @@ const VIEWS = {
     for (let p = first; p <= last; p = step(p, 1)) if (!year || sums[p] || p === at || p === now) months.push([p, sums[p]?.in || 0, sums[p]?.out || 0]);
     const spanName = (p) => (year ? yearName(p) : monthName(p));
     // 색은 순위가 아니라 카테고리에 붙어서, 달을 옮겨도 같은 카테고리는 같은 색이다.
-    const slot = (n) => { const i = cats(ui.dir).findIndex((c) => catLabel(c) === n); return i >= 0 && i < 8 ? i + 1 : 0; };
+    const slot = (n) => { const i = cats(ui.dir).findIndex((c) => catLabel(c) === n); return i >= 0 && i < Theme.COLORS ? i + 1 : 0; };
     const color = (n) => (slot(n) ? `var(--c${slot(n)})` : 'var(--c0)');
     let turn = 0;
     const pie = bars.length === 1 ? `<circle cx="100" cy="100" r="98" fill="${color(bars[0][0])}" data-act="open" data-v="${esc(bars[0][0])}"/>`
-      : [...bars].sort((x, y) => (slot(x[0]) || 9) - (slot(y[0]) || 9)).map(([n, v]) => {
+      : [...bars].sort((x, y) => (slot(x[0]) || 99) - (slot(y[0]) || 99)).map(([n, v]) => {
         const at2 = (f) => { const r = f * 2 * Math.PI, R = ui.open === n ? 99 : 92; return (100 + R * Math.sin(r)).toFixed(2) + ' ' + (100 - R * Math.cos(r)).toFixed(2); };
         const R = ui.open === n ? 99 : 92, from = turn;
         turn += v / sum;
@@ -473,7 +484,7 @@ const VIEWS = {
       ${bars.length ? seg('chart', ui.pie ? '1' : '', [['', T`막대`], ['1', T`파이`]]) : ''}
       ${ui.pie && bars.length ? `<svg class="pie" viewBox="0 0 200 200" role="img" aria-label="${H`카테고리별 비율`}">${pie}<circle class="hole" cx="100" cy="100" r="54"/><text x="100" y="94">${esc(ui.open && groups[ui.open] ? ui.open : T`1위`)}</text><text class="pct" x="100" y="117">${esc(ui.open && groups[ui.open] ? Math.round(total(groups[ui.open]) / sum * 100) + '%' : bars[0][0])}</text></svg>` : ''}
       ${bars.map(([n, v, rows]) => `<button class="catbar" data-act="open" data-v="${esc(n)}" aria-expanded="${ui.open === n}"><span class="row"><span><i class="key" style="background:${color(n)}"></i>${esc(n)}</span><span class="num">${money(v)} <span class="soft">${Math.round(v / sum * 100)}%</span></span></span>${ui.pie ? '' : `<i style="width:${Math.max(2, v / bars[0][1] * 100)}%;background:${color(n)}"></i>`}</button>
-        ${ui.open === n ? `<div class="drill">${rows.map((t) => item(t, 'year')).join('')}</div>` : ''}`).join('')}
+        ${ui.open === n ? `<div class="drill">${byShop(rows)}</div>` : ''}`).join('')}
       <h2>${ui.open ? esc(ui.open) + ', ' : ''}${year ? H`연도별` : H`월별`}</h2>
       <p class="soft">${ui.open && !IN ? '' : `<i class="key" style="background:var(--in)"></i>${H`번 돈`} &nbsp; `}${ui.open && IN ? '' : `<i class="key" style="background:var(--edge)"></i>${H`쓴 돈`} &nbsp; `}</p>
       <div class="months" data-key="${ui.span}">${months.map(([m, a, b], i) => `<button data-act="goto" data-v="${m}" aria-pressed="${m === at}" aria-label="${H`${spanName(m)}, 번 돈 ${money(a)}, 쓴 돈 ${money(b)}`}"><span class="cols">${ui.open && !IN ? '' : `<i style="height:${a / peak * 100}%;background:var(--in)"></i>`}${ui.open && IN ? '' : `<i style="height:${b / peak * 100}%;background:var(--edge)"></i>`}</span>${year ? m : `<small>${!i || m.endsWith('-01') ? m.slice(0, 4) : ''}</small>${esc(shortMonth(m))}`}<br><span class="soft num" style="font-size:12px">${brief(ui.open ? (IN ? a : b) : a - b)}</span></button>`).join('')}</div>
@@ -735,7 +746,7 @@ function form(t) {
       return toast(T`저장됨`, () => put(base));
     }
     const date = f.date.value, same = base.cur === cur && base.amt === amt && base.date === date && base.base === main();
-    const saved = { ...base, ...got, ...(same ? {} : cur === main() ? { cents: amt, base: cur } : { cents: 0, base: '' }), date, pend: false };
+    const saved = { ...base, ...got, ...(same ? {} : cur === main() ? { cents: amt, base: cur } : { cents: 0, base: '' }), date, pend: false, auto: false };
     delete saved.deleted; // 그사이 상대가 지웠어도 저장한 쪽을 살린다
     let rule = null, before = null; // 함께 바뀌는 규칙과, 되돌릴 때 쓸 이전 모습
     if (own) {
@@ -888,7 +899,8 @@ const ACT = {
   kind(v) { ui.kind = v; $('#view').scrollTop = 0; draw(true); },
   by(v) { ui.by = v; $('#view').scrollTop = 0; draw(true); },
   filter(v) { ui.who = v; draw(true); },
-  open(v) { ui.open = ui.open === v ? null : v; draw(true); },
+  open(v) { ui.open = ui.open === v ? null : v; ui.shop = ''; draw(true); },
+  shop(v) { ui.shop = ui.shop === v ? '' : v; draw(true); },
   sync() { sync(); },
   async join(v, b) {
     const words = $('#words').value.trim(), u = address() || $('#addr')?.value.trim() || '';
