@@ -64,7 +64,7 @@ svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; s
 .cal small.in { color: var(--in); font-weight: 600; }
 .cal .now { box-shadow: inset 0 0 0 1.5px var(--edge); }
 .cal [aria-pressed=true] { background: var(--main); box-shadow: none; }
-.cal [aria-pressed=true] * { color: var(--on-main); }
+.cal [aria-pressed=true] :is(b, small.num) { color: var(--on-main); }
 #found > .seg, #found > .pair { margin-top: 12px; }
 /* 찾는 동안에는 찾는 칸과 고르는 칸이 위에 남는다. */
 .findbar { margin: 0 -20px; padding: 0 20px; background: var(--bg); }
